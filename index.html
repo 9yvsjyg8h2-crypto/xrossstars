@@ -299,6 +299,33 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
 #hand{min-height:90px}
 #hand .tile{height:90px}
 .side{min-height:0}
+
+/* --- 実機修正3 (2026-12-15) --- */
+/* リーダー: HP/ATKを小さくしてタイル内に全文収める */
+.leader .lbody{padding:2px 3px 3px}
+.leader .nm{font-size:10.5px}
+.leader .st{font-size:10px;letter-spacing:-.02em}
+.leader .st2{font-size:9px;letter-spacing:-.02em}
+.leader .eq{font-size:8.5px}
+/* リーダー画像: 小さくして枠内に全体を収める（潰れた帯にしない） */
+.leader img{object-fit:contain;object-position:center;background:#0d131d;min-height:30px}
+#battle.compact .leader img{min-height:26px}
+/* タクティクス選択中: 選択側リーダーはシート内のみ（下部盤面は見出しだけ） */
+.side.noleaders{flex:none}
+.side.noleaders .sidemain{display:none}
+.side.noleaders .sidehead{margin-bottom:1px}
+.sel-leader img{height:52px;object-fit:contain;object-position:center;background:#0d131d}
+.sel-leader .nm{font-size:10px}
+.sel-leader .st{font-size:8.5px;letter-spacing:-.02em;padding:0 3px 3px}
+/* 詳細: 効果全文をすぐ読める高さ配分 */
+.detailbox.inflow{max-height:196px}
+.detailbox .txt{font-size:13px;line-height:1.5}
+.detailimg{width:50px}
+.detailimg.tac{width:92px}
+/* 空プレイエリア等を圧縮してリーダー画像へ回す */
+.playarea{min-height:38px}
+#battle.compact .playarea{min-height:32px}
+.playarea .empty{font-size:10.5px}
 </style>
 </head>
 <body>
@@ -819,9 +846,10 @@ if(isLeader){
 const awkText=(edition&&edition.effect)||l.awkText;
 return `<div class="dhead">${imgHTML}<div class="dmeta"><div class="nm">${esc(l.name)}</div>
 <div class="small">${COLOR_JA[l.color]}リーダー HP ${l.hpPre}（覚醒後${l.hpPost}） ATK ${l.atkPre}（覚醒後${l.atkPost}）</div>
-${editionLine}</div></div>
+</div></div>
 <div class="dlabel">覚醒時効果</div>
 <div class="txt">${esc(awkText)}</div>
+${editionLine}
 <div class="small">${l.officialAwkText?'公式テキスト':'要約テキスト（公式全文未確認）'}</div>
 <div class="small">専用カード: ${l.dedicated.map(esc).join('、')||'なし'}</div>${extraBtns}`;
 }
@@ -832,26 +860,31 @@ return `<div class="dhead">${imgHTML}<div class="dmeta"><div class="nm">${esc(c.
 <div class="small">${KIND_JA[c.kind]}${c.subtype?'（'+esc(c.subtype)+'）':''} ${COLOR_JA[c.color]} コスト${c.cost}
 ${c.ace?' ACE':''}${c.cardNo?' '+esc(c.cardNo):''}${c.dedicated?' ビルドルール「リーダー：'+esc(c.dedicated)+'」':''}
 ${c.buildColor3?' ビルドルール「'+COLOR_JA[c.buildColor3]+'のリーダー3体以上」':''}</div>
-${editionLine}</div></div>
+</div></div>
 <div class="dlabel">効果テキスト</div>
 <div class="txt">${esc(text||'（テキスト未確認）')}</div>
+${editionLine}
 <div class="small">${textOfficial?'公式テキスト':'要約テキスト（sim実装からの要約。公式全文未確認）'}／自動解決: ${impl}</div>
 ${extraBtns}`;
 }
-let detailState=null,sheetState=null,detailSource=null,playAreaView=null;
+let detailState=null,sheetState=null,detailSource=null,playAreaView=null,detailHideClose=false;
+/* 手札1タッププレイのセッション（戻るで使用前へ）。abortは選択待ちを中断する */
+let playSession=null;const PLAY_ABORT={playAbort:true};
+function registerPlayAbort(rej){if(playSession)playSession.abort=()=>rej(PLAY_ABORT);}
 function syncCompact(){const b=$('#battle');if(b)b.classList.toggle('compact',!!(detailState||sheetState));}
-function showDetail(html,source=null){
-detailState=html;detailSource=source;
+function detailCloseBtn(){return detailHideClose?'':`<div class="btnrow"><button class="btn sub" data-act="close-detail">閉じる</button></div>`;}
+function showDetail(html,source=null,opts={}){
+detailState=html;detailSource=source;detailHideClose=!!opts.hideClose;
 const slot=$('#detail-slot');
 if(view==='battle'&&slot){
   $('#detail').innerHTML='';
-  slot.innerHTML=`<div class="detailbox inflow">${html}<div class="btnrow"><button class="btn sub" data-act="close-detail">閉じる</button></div></div>`;
+  slot.innerHTML=`<div class="detailbox inflow">${html}${detailCloseBtn()}</div>`;
   syncCompact();return;
 }
 $('#detail').innerHTML=`<div style="position:fixed;inset:0;z-index:49" data-act="close-detail"></div>
 <div class="detailbox">${html}<div class="btnrow"><button class="btn sub" data-act="close-detail">閉じる</button></div></div>`;
 }
-function closeDetail(){detailState=null;detailSource=null;$('#detail').innerHTML='';const slot=$('#detail-slot');if(slot)slot.innerHTML='';syncCompact();}
+function closeDetail(){detailState=null;detailSource=null;detailHideClose=false;if(!(G&&G.busy))playSession=null;$('#detail').innerHTML='';const slot=$('#detail-slot');if(slot)slot.innerHTML='';syncCompact();}
 function showSheet(html){
 sheetState=html;
 const slot=$('#sheet-slot');
@@ -1125,10 +1158,10 @@ function leaderTileHTML(pIdx,i){
     </div>
   </button>`;
 }
-function sideHTML(pIdx,isTop){
+function sideHTML(pIdx,isTop,opts={}){
   const p=G.players[pIdx], turn=G.turn===pIdx&&G.phase==='main';
   const setCount=p.tacticsSet.length+(p.ticket?1:0);
-  return `<div class="side ${turn?'turn':''}">
+  return `<div class="side ${turn?'turn':''} ${opts.hideLeaders?'noleaders':''}">
     <div class="sidehead"><span class="grow">プレイヤー${pIdx+1}「${esc(p.deckName)}」${turn?' <span class="turnmark">●ターン中</span>':''}</span>
       ${isTop?`<button class="tacbtn" data-act="tactics-tap" data-p="${pIdx}">タクティクス伏せ <b>${setCount}</b>枚 <span class="tapnote">タップで確認</span></button>
       <span class="mut">タク山 <b>${p.tacticsDeck.length}</b></span>
@@ -1180,13 +1213,13 @@ function renderBattle(){
           `<button class="${b.sub?'sub':''}" data-act="choice-btn" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>`:''}
       </div>`:''}
     </div>
-    <div id="detail-slot">${detailState?`<div class="detailbox inflow">${detailState}<div class="btnrow"><button class="btn sub" data-act="close-detail">閉じる</button></div></div>`:''}</div>
+    <div id="detail-slot">${detailState?`<div class="detailbox inflow">${detailState}${detailCloseBtn()}</div>`:''}</div>
     ${sideHTML(1-G.turn,true)}
     <div id="sheet-slot">${sheetState?`<div class="sheetbox inflow${sheetState.includes('tacsheet-marker')?' tacsheet':''}">${sheetState}</div>`:''}</div>
     ${playPanelHTML()}
-    ${sideHTML(G.turn,false)}
+    ${sideHTML(G.turn,false,{hideLeaders:G.phase==='set'})}
     ${G.phase==='set'?'':`<div id="handwrap"><div id="handhead"><span class="grow">手札</span>
-      <span class="mut small">タップで詳細→プレイ</span><span>${me.hand.length}</span></div>
+      <span class="mut small">タップでプレイ</span><span>${me.hand.length}</span></div>
       <div id="hand">${me.hand.map((n,i)=>{
         const c=CARD_BY_NAME[n];
         const playable=G.phase==='main'&&!G.busy&&!G.choice&&effectiveCost(G.turn,n)<=G.pp
@@ -1226,7 +1259,7 @@ function chooseLeader(title,cands,opts={}){
     return Promise.resolve(c);
   }
   if(!cands.length){log(`${title}: 対象がいないため不発`);return Promise.resolve(null);}
-  return new Promise(res=>{
+  return new Promise((res,rej)=>{registerPlayAbort(rej);
     const buttons=[];
     if(opts.optional) buttons.push({label:opts.optionalLabel||'選ばない',fn:()=>finish(null),sub:true});
     if(opts.cancel) buttons.push({label:'キャンセル',fn:()=>finish(undefined),sub:true});
@@ -1236,7 +1269,7 @@ function chooseLeader(title,cands,opts={}){
   });
 }
 function chooseOption(title,options,sub){
-  return new Promise(res=>{
+  return new Promise((res,rej)=>{registerPlayAbort(rej);
     showSheet(`<div class="ttl">${esc(title)}</div>${sub?`<div class="small">${esc(sub)}</div>`:''}
       <div class="btnrow" style="flex-direction:column">
       ${options.map((o,i)=>`<button class="btn ${o.sub?'sub':''}" data-act="opt-pick" data-i="${i}">${esc(o.label)}</button>`).join('')}
@@ -1247,7 +1280,7 @@ function chooseOption(title,options,sub){
 function chooseCardsSheet(title,cards,opts={}){
   // cards: [{name,idx,dim,note}] opts:{min,max,optionalLabel,sub}
   const min=opts.min??1,max=opts.max??1;
-  return new Promise(res=>{
+  return new Promise((res,rej)=>{registerPlayAbort(rej);
     const selected=new Set();
     function draw(){
       const allTac=cards.length&&cards.every(c=>CARD_BY_NAME[c.name]&&CARD_BY_NAME[c.name].kind==='T');
@@ -1285,7 +1318,7 @@ function chooseHand(pIdx,title,count,opts={}){
       {min:opts.optional?0:n,max:n,optionalLabel:opts.optional?'選ばない':null,sub:opts.sub})
       .then(v=>v.map(c=>c.idx));
   }
-  return new Promise(res=>{
+  return new Promise((res,rej)=>{registerPlayAbort(rej);
     const selected=new Set();
     function buttons(){
       const b=[{label:`決定（${selected.size}/${n}）`,fn:finish}];
@@ -1848,7 +1881,7 @@ async function healDistribute(pIdx,total,label){
   const cands=aliveIdx(p).filter(i=>p.leaders[i].dmg>0);
   if(!cands.length){log(`${label}: 回復対象がいないため不発`);return 0;}
   if(cands.length===1) return healLeader(pIdx,cands[0],total,label);
-  return new Promise(res=>{
+  return new Promise((res,rej)=>{registerPlayAbort(rej);
     const alloc={};cands.forEach(i=>alloc[i]=0);
     function draw(){
       const sum=Object.values(alloc).reduce((a,b)=>a+b,0);
@@ -1952,6 +1985,7 @@ async function startMatch(deckA,deckB,firstIdx,opts={}){
   await setupRound();
 }
 async function setupRound(){
+  playSession=null;closeDetail();
   G.phase='set';G.ppMax=G.round+2;
   for(const pIdx of [G.roundFirst,1-G.roundFirst]){
     const p=G.players[pIdx];
@@ -1974,6 +2008,7 @@ async function setupRound(){
   await startTurn(G.roundFirst,true);
 }
 async function startTurn(pIdx,roundFirstTurn=false){
+  playSession=null;closeDetail();
   playAreaView=null;
   G.turn=pIdx;G.phase='main';G.ppMax=G.round+2;G.pp=G.ppMax;
   G.tacticsUsed=false;G.tacticsBanned=roundFirstTurn;
@@ -2102,7 +2137,13 @@ async function playFromHand(handIdx){
   if(cost>G.pp){toast(`PPが足りません（コスト${cost}／PP${G.pp}）`);return;}
   if(c.kind==='A'&&(!aliveIdx(p).length||!aliveIdx(G.players[1-pIdx]).length)){
     toast('アタックできるリーダーがいません');return;}
-  snapshot();G.busy=true;closeDetail();
+  snapshot();G.busy=true;
+  playSession={snap:undoStack[undoStack.length-1],abort:null,name};
+  showDetail(detailHTMLFor(name,`<div class="btnrow">
+    <button class="btn sub" data-act="play-back">戻る（使用前に戻す）</button></div>
+    <div class="small">プレイ中です。アタック先や効果の対象を選んでください。戻るで使用前の状態に戻れます。</div>`),
+    {type:'playing',name},{hideClose:true});
+  renderBattle();
   try{
     if(c.kind==='M'){
       p.hand.splice(handIdx,1);G.pp-=cost;p.playArea.push(name);
@@ -2116,11 +2157,21 @@ async function playFromHand(handIdx){
       const ok=await playAttackCard(pIdx,name);
       if(!ok){
         const keepMsg=G.msg;G=JSON.parse(before);G.msg='アタックをキャンセルしました';G.sub='';
-        undoStack.pop();G.busy=false;renderBattle();return;
+        undoStack.pop();playSession=null;G.busy=false;closeDetail();renderBattle();return;
       }
       G.pp-=cost;
       log(`《${name}》のコスト${cost}を支払った（PP残り${G.pp}）`);
     }
+  }catch(err){
+    if(err===PLAY_ABORT){
+      const snap=playSession?playSession.snap:null;
+      playSession=null;
+      if(snap){G=JSON.parse(snap);const ix=undoStack.lastIndexOf(snap);if(ix>=0)undoStack.splice(ix,1);}
+      G.busy=false;G.choice=null;closeSheet();closeDetail();
+      G.msg=`《${name}》の使用前に戻りました`;G.sub='手札・PP・盤面は使用前の状態です';
+      renderBattle();return;
+    }
+    throw err;
   }finally{G.busy=false;}
   await afterAction();
 }
@@ -2198,7 +2249,7 @@ function battleMenu(){
       <button class="btn danger" data-act="quit-match">対戦を中断してホームへ（記録しない）</button>
       <button class="btn sub" data-act="close-sheet">閉じる</button>
     </div>
-    <div class="small">操作: 手札タップ→詳細→プレイ。アタッカー・対象・捨て札など選択が要る所だけ選択UIが出ます。
+    <div class="small">操作: 手札タップで即プレイし、詳細を見ながらアタック先・効果の対象を選びます。戻るボタンで使用前に戻れます。アタッカー・対象・捨て札など選択が要る所だけ選択UIが出ます。
     対象が一意な追加ダメージや回復は自動です。伏せタクティクスは枚数だけ表示され、タップで開示します。</div>`);
 }
 function manualMenu(){
@@ -2295,7 +2346,6 @@ document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]');
   if(view==='battle'&&G&&detailState&&detailSource&&detailSource.type==='hand'&&!G.choice&&!G.busy
      &&!e.target.closest('.detailbox')){
-    if(el&&el.dataset.act==='hand-tap'&&+el.dataset.i===detailSource.idx){closeDetail();renderBattle();return;}
     if(!(el&&['hand-tap','leader-tap','detail','tactics-detail'].includes(el.dataset.act))){
       closeDetail();renderBattle();return;
     }
@@ -2427,15 +2477,30 @@ document.addEventListener('click',async e=>{
       if(G.choice&&G.choice.type==='hand'){G.choice.pick(i);break;}
       if(G.busy||G.choice){showDetail(detailHTMLFor(nm));break;}
       const c=CARD_BY_NAME[nm],cost=effectiveCost(G.turn,nm);
-      const canPlay=G.phase==='main'&&cost<=G.pp;
-      showDetail(detailHTMLFor(nm,`<div class="btnrow">
-        <button class="btn" data-act="play-hand" data-i="${i}" ${canPlay?'':'disabled'}>
-          プレイ（コスト${cost}／PP${G.pp}）</button></div>
-        ${canPlay?'':'<div class="small">PPが足りないためプレイできません。</div>'}`),
-        {type:'hand',idx:i,name:nm});
-      renderBattle();
+      let reason='';
+      if(G.phase!=='main') reason='今はプレイできるタイミングではありません。';
+      else if(cost>G.pp) reason=`PPが足りないためプレイできません（コスト${cost}／PP${G.pp}）。`;
+      else if(c.kind==='A'&&(!aliveIdx(p).length||!aliveIdx(G.players[1-G.turn]).length))
+        reason='アタックできるリーダーがいないためプレイできません。';
+      if(reason){
+        showDetail(detailHTMLFor(nm,`<div class="ng">${esc(reason)}</div>`),
+          {type:'hand',idx:i,name:nm});
+        renderBattle();break;
+      }
+      await playFromHand(i);
       break;}
     case 'play-hand': await playFromHand(+el.dataset.i);break;
+    case 'play-back':{
+      if(!playSession)break;
+      if(G.busy&&G.choice&&playSession.abort){playSession.abort();break;}
+      if(!G.busy){
+        const snap=playSession.snap,nm=playSession.name;playSession=null;
+        G=JSON.parse(snap);const ix=undoStack.lastIndexOf(snap);if(ix>=0)undoStack.splice(ix,1);
+        closeSheet();closeDetail();
+        G.msg=`《${nm}》の使用前に戻りました`;G.sub='手札・PP・盤面は使用前の状態です';
+        renderBattle();
+      }
+      break;}
     case 'leader-tap':{
       const pIdx=+el.dataset.p,i=+el.dataset.i;
       if(G.choice&&G.choice.type==='leader'){
