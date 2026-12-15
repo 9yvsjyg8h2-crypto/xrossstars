@@ -476,6 +476,56 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
 .tacitem .tacmeta b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tacitem .tacmeta .small{font-size:10.5px;line-height:1.3}
 .tacitem .tacplay{width:100%;padding:7px 4px;margin-top:auto}
+
+/* --- 実機修正8 (2026-12-15): 2回タップ確定・光の強弱・右列幅・余白 --- */
+/* 8: 右列92→80px、盤面padding/隙間を詰めてリーダータイルを広げる。
+   画面幅390px: リーダー領域=390-8(margin)-10(padding)-80(右列)-4(隙間)=288、
+   タイル=(288-12)/4=69、テキスト幅=69-4(枠線)-4(lbody padding)=61px。
+   fitStyleは安全率0.96込みで58.6px基準に文字サイズを決める。 */
+.side{padding:3px 5px 4px}
+.sidemain{gap:4px}
+.leaders{gap:4px}
+.rail{flex:0 0 80px}
+.rail2x2{gap:4px}
+.rail2x2 .railbox .rail-label{font-size:7.5px;letter-spacing:-.04em}
+.rail2x2 .railbtn{font-size:10px;line-height:1.25;padding:2px 0;word-break:normal;white-space:normal}
+/* 2: 装備はダウン時も水色 */
+.leader .eq{color:#7fdcff}
+.leader.down .eq{color:#aee9ff;text-shadow:0 0 3px rgba(127,220,255,.55)}
+/* 3: 選択中カードを現在の選べるカードと同じ強さで光らせ、選べる側は弱める */
+.tile.sel{outline:2px solid var(--fluor);outline-offset:-1px;
+  box-shadow:0 0 7px rgba(169,214,60,.45),inset 0 0 0 1px rgba(169,214,60,.6)}
+#hand .tile.playable{outline:1px solid rgba(169,214,60,.45);outline-offset:-1px;
+  box-shadow:0 0 2px rgba(169,214,60,.08)}
+.leader.cand{outline:1px solid rgba(169,214,60,.5);outline-offset:-1px;
+  box-shadow:0 0 2px rgba(169,214,60,.10)}
+/* 4: プレイエリア見出しは小さく左寄せ、カードを見やすく大きく */
+.playpanel .ph{font-size:9px;line-height:1.15;text-align:left}
+.playpanel .ph .grow{text-align:left}
+.playarea{height:42px}
+#battle.compact .playarea{height:42px}
+.playarea .mini{flex:0 0 54px;font-size:8.5px;padding:2px 1px}
+.playarea .mini img{height:26px}
+#battle.compact .playarea .mini img{height:26px}
+.playarea .mini .mn{line-height:1.1}
+/* 9: 手札カード間の余白を減らす */
+#hand{gap:3px;padding:2px 1px}
+#tacrow{gap:4px}
+/* 1: 決定ボタンはシート下部に固定し、スクロールしなくても常に見える */
+.sheetbox.inflow .sheet-decide{position:sticky;bottom:0;z-index:2;
+  background:linear-gradient(180deg,rgba(10,15,22,.85),#0a0f16);
+  padding:5px 0 2px;margin-top:4px}
+.sheetbox.inflow .sheet-decide .btn{flex:1;padding:10px 14px;font-size:14px}
+/* 1: 対戦中タクティクスの選択中表示とシート内詳細 */
+.tacitem.sel .tacthumb{outline:2px solid var(--fluor);outline-offset:-1px;
+  box-shadow:0 0 7px rgba(169,214,60,.45)}
+.tacdetail{margin:4px 0 2px;padding:6px 8px;border:1px solid var(--cyan-dim);
+  border-radius:8px;background:#0d131d;font-size:12px;line-height:1.45}
+.tacdetail .txt{margin-top:2px;white-space:pre-wrap}
+@media (max-height:760px){
+  .playarea,#battle.compact .playarea{height:34px}
+  .playarea .mini img,#battle.compact .playarea .mini img{height:20px}
+}
 </style>
 </head>
 <body>
@@ -1427,18 +1477,21 @@ function restoreSnap(s){G=JSON.parse(s);pendingReveals=[];closeSheet();closeDeta
 /* ---------- 対戦: 描画 ---------- */
 /* 装備の短縮表示（実機修正7: 「サイバネ」4文字が省略なしで収まる形） */
 const EQ_SHORT={'サイバネアーマー':'サイバネ','ターゲットフラッグ':'フラッグ',
-  'フォールダウンシールド':'シールド','盗賊キット':'盗賊','ヒーリングオーブ':'オーブ',
+  'フォールダウンシールド':'フォルシ','盗賊キット':'盗賊','ヒーリングオーブ':'オーブ',
   'ライトシールド':'ライト','オートタレット':'タレット','メリケンサック':'メリケン',
   'ボディアーマー':'ボディ'};
 /* リーダータイル内のテキスト幅に収まるフォントサイズを文字幅から計算する。
-   タイル幅=(画面幅-132)/4（左右余白8+盤面padding12+右列92+隙間5+リーダー間隙間15）、
-   テキスト幅はそこから枠線4と左右padding4を引いた値。文字幅は実測より少し大きめに見積もる。 */
+   実機修正8: 右列を92→80pxに削りタイルを広げた。タイル幅=(画面幅-114)/4
+   （side左右margin8+padding10+右列80+sidemain隙間4+リーダー間隙間12）、
+   テキスト幅はそこから枠線4とlbody左右padding4を引いた値。
+   前回は太字の実測より見積もりが小さくHP130/130が切れたため、文字幅係数を
+   大きめにし、さらに安全率0.96を掛ける。 */
 function emWidth(s){let e=0;for(const ch of s){const c=ch.codePointAt(0);
-  if(c<128)e+=/[0-9]/.test(ch)?.58:/[A-Z]/.test(ch)?.78:/[a-z]/.test(ch)?.55:ch===' '?.3:.45;
+  if(c<128)e+=/[0-9]/.test(ch)?.62:/[A-Z]/.test(ch)?.80:/[a-z]/.test(ch)?.60:ch===' '?.32:.50;
   else e+=1;}return e;}
 function fitStyle(text,base){
   const vw=(typeof window!=='undefined'&&window.innerWidth)||390;
-  const textW=Math.max(40,(vw-132)/4-8);
+  const textW=Math.max(40,((vw-114)/4-8)*0.96);
   const fs=Math.min(base,textW/Math.max(emWidth(text),1));
   return ` style="font-size:${Math.max(6,Math.floor(fs*10)/10)}px"`;
 }
@@ -1447,7 +1500,7 @@ function leaderTileHTML(pIdx,i){
   const cand=G.choice&&G.choice.type==='leader'&&(G.choice.cands.some(c=>c.p===pIdx&&c.idx===i)
     ||(G.choice.highlight||[]).some(c=>c.p===pIdx&&c.idx===i));
   const img=editionImage(d,l.variant,l.awakened);
-  const nmText=(l.awakened?'★':'')+l.name+(isParallelVariant(d,l.variant)?'（P）':'');
+  const nmText=l.name+(isParallelVariant(d,l.variant)?'（P）':'');
   const stText=l.down?'DOWN':`HP${effHp(l)}/${hpMax(l)}`;
   const st2Text=`DMG${l.dmg} ATK${atkOf(p,l)}`;
   const eqText=l.eq.map(n=>EQ_SHORT[n]||n).join('・');
@@ -1476,8 +1529,8 @@ function sideHTML(pIdx,isTop,opts={}){
     : `<div class="rail rail2x2">
         <div class="railbox"><span class="rail-label">山札</span><b>${p.deck.length}</b></div>
         <button class="railbox trash" data-act="trash-tap" data-p="${pIdx}"><span class="rail-label">トラッシュ</span><b>${p.trashUp.length+p.trash.length}</b></button>
-        <button class="railbtn" data-act="undo" ${canUndo?'':'disabled'}>一手戻る</button>
-        <button class="railbtn" data-act="back-turn-start" ${canBackTurn?'':'disabled'}>ターン開始まで戻る</button>
+        <button class="railbtn" data-act="undo" ${canUndo?'':'disabled'}>一手<br>戻る</button>
+        <button class="railbtn" data-act="back-turn-start" ${canBackTurn?'':'disabled'}>ターン<br>開始<br>まで<br>戻る</button>
       </div>`;
   return `<div class="side ${turn?'turn':''}">
     <div class="sidehead"><span class="grow">プレイヤー${pIdx+1}「${esc(p.deckName)}」${turn?' <span class="turnmark">●ターン中</span>':''}</span>
@@ -1514,7 +1567,7 @@ function renderBattle(){
   const handChoice=G.choice&&G.choice.type==='hand'&&G.choice.p===G.turn;
   const bottom=tacSet?`<div id="handwrap">
       <div id="handhead"><span class="grow">タクティクス候補</span>
-      <span class="mut small">タップで選択・詳細</span></div>
+      <span class="mut small">タップで選択・詳細／再タップで決定</span></div>
       <div id="tacrow">${me.tacticsDeck.map((n,i)=>
         tileHTML(n,{act:'tacset-pick',data:`data-i="${i}"`,key:'tacset-'+n,
           cls:G.choice.sel===i?'sel':''})).join('')}</div>
@@ -1618,12 +1671,16 @@ function chooseCardsSheet(title,cards,opts={}){
         ${notes?`<div class="small picknotes">${notes}</div>`:''}
         <div class="btnrow sheet-decide">
           <button class="btn" data-act="sheet-confirm" ${selected.size>=min&&selected.size<=max?'':'disabled'}>
-            決定（${selected.size}/${max}）</button>
+            決定（${selected.size}/${max}）${max===1&&selected.size?'／同じカード再タップでも決定':''}</button>
         </div>`);
     }
     G.choice={type:'sheet',pick:i=>{
+        if(cards[i].dim){showDetail(detailHTMLFor(cards[i].name));renderBattle();return;}
+        /* 実機修正8: 1枚選択では選択中カードの2回目タップで確定 */
+        if(max===1&&selected.has(i)&&selected.size>=min){
+          const v=[...selected].map(j=>cards[j]);G.choice=null;closeSheet();closeDetail();res(v);return;
+        }
         showDetail(detailHTMLFor(cards[i].name));
-        if(cards[i].dim){renderBattle();return;}
         if(max===1){selected.clear();selected.add(i);}
         else if(selected.has(i))selected.delete(i);
         else if(selected.size<max)selected.add(i);
@@ -1668,7 +1725,12 @@ function chooseHand(pIdx,title,count,opts={}){
     }
     G.choice={type:'hand',p:pIdx,selected,buttons:buttons(),fakeLabel:opts.fakeLabel||null,
       fake:()=>{selected.clear();G.choice=null;renderBattle();res([]);},
-      pick:i=>{selected.has(i)?selected.delete(i):(selected.size<n&&selected.add(i));
+      pick:i=>{
+        if(n===1&&!opts.minCost&&!opts.upTo&&!opts.optional){
+          if(selected.has(i)){finish();return;}
+          selected.clear();selected.add(i);
+        }else if(selected.has(i))selected.delete(i);
+        else if(selected.size<n)selected.add(i);
         G.choice.buttons=buttons();renderBattle();}};
     setMsg(title,opts.sub||'手札から選んで決定してください');
   });
@@ -2386,7 +2448,9 @@ async function setupRound(){
     const pickedName=await new Promise((res,rej)=>{
       G.choice={type:'tacset',p:pIdx,sel:null,
         pick:i=>{
-          G.choice.sel=(G.choice.sel===i?null:i);
+          /* 実機修正8: 選択中タクティクスの2回目タップで確定 */
+          if(G.choice.sel===i){G.choice.confirm();return;}
+          G.choice.sel=i;
           showDetail(detailHTMLFor(p.tacticsDeck[i]));
           renderBattle();
         },
@@ -2396,7 +2460,7 @@ async function setupRound(){
           G.choice=null;closeDetail();res(nm);
         }};
       G.msg=`プレイヤー${pIdx+1}: タクティクスを選択`;
-      G.sub='タップで選択・詳細表示、決定で伏せてセット';
+      G.sub='タップで選択・詳細表示、同じカード再タップか決定で伏せてセット';
       renderBattle();
     });
     const name=pickedName;
@@ -2592,8 +2656,10 @@ async function playFromHand(handIdx){
   if(!pendingReveals.length) showPlayedBar(name);
   await afterAction();
 }
-function openTactics(pIdx){
+let tacSel=null; /* 対戦中タクティクスシートの選択中インデックス（2回目タップでプレイ） */
+function openTactics(pIdx,keepSel){
   const p=G.players[pIdx];
+  if(!keepSel)tacSel=null;
   const isTurn=pIdx===G.turn&&G.phase==='main';
   const items=[];
   if(p.ticket) items.push({name:'PPチケット',ticket:true});
@@ -2617,14 +2683,18 @@ function openTactics(pIdx){
       if((it.name==='復活ビーコン'||it.name==='復活ポータル')&&!p.leaders.some(l=>l.down)) note='ダウン中のリーダーがいない';
       const canPlay=isTurn&&!G.busy&&!G.choice&&(it.ticket||(!G.tacticsUsed&&!G.tacticsBanned))&&cost<=G.pp&&!note;
       const im=editionImage(CARD_BY_NAME[it.name],null,false);
-      return `<div class="tacitem">
-        <button class="tacthumb" data-act="tactics-detail" data-i="${i}" data-p="${pIdx}">
+      return `<div class="tacitem ${tacSel===i?'sel':''}">
+        <button class="tacthumb ${tacSel===i?'sel':''}" data-act="tactics-detail" data-i="${i}" data-p="${pIdx}">
           ${im?`<img src="${esc(im)}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">`:''}<span>${esc(it.name)}</span></button>
         <div class="tacmeta"><b>《${esc(it.name)}》</b><span class="small">コスト${cost}${note?'／'+esc(note):''}</span></div>
         <button class="btn ${canPlay?'':'sub'} tacplay" data-act="play-tactics"
-          data-p="${pIdx}" data-i="${i}" ${canPlay?'':'disabled'}>プレイ</button>
+          data-p="${pIdx}" data-i="${i}" ${canPlay?'':'disabled'}>${tacSel===i?'《'+esc(it.name)+'》をプレイ':'プレイ'}</button>
       </div>`;
     }).join('')}</div>
+    ${tacSel!==null&&items[tacSel]?(()=>{const nm=items[tacSel].name,c=CARD_BY_NAME[nm];
+      const ed=c?resolveEdition(c,null):null;
+      const tx=(ed&&ed.effect)||(c&&c.text)||'';
+      return `<div class="tacdetail"><b>《${esc(nm)}》</b> <span class="small">もう一度タップでプレイ</span><div class="txt">${esc(tx)}</div></div>`;})():''}
     ${isTurn&&G.tacticsBanned?'<div class="small">ラウンド先攻の初ターンはタクティクスをプレイできません（PPチケットは除く前提）。</div>':''}
     ${isTurn&&G.tacticsUsed?'<div class="small">このターンは既にタクティクスをプレイしています（1ターン1枚）。</div>':''}
     <div class="btnrow"><button class="btn sub" data-act="close-sheet">閉じる（伏せに戻る）</button></div>`);
@@ -2927,9 +2997,25 @@ document.addEventListener('click',async e=>{
       }
       leaderDetail(pIdx,i);break;}
     case 'tactics-tap': if(!G.choice)openTactics(+el.dataset.p);break;
-    case 'tactics-detail': showDetail(detailHTMLFor(
-      (G.players[+el.dataset.p].ticket&&+el.dataset.i===0)?'PPチケット':
-      G.players[+el.dataset.p].tacticsSet[+el.dataset.i-(G.players[+el.dataset.p].ticket?1:0)]));break;
+    case 'tactics-detail':{
+      const pIdx=+el.dataset.p,i=+el.dataset.i,p=G.players[pIdx];
+      const items=[];if(p.ticket)items.push({name:'PPチケット',ticket:true});
+      p.tacticsSet.forEach(name=>items.push({name}));
+      const it=items[i];if(!it)break;
+      const isTurn=pIdx===G.turn&&G.phase==='main';
+      const cost=it.ticket?0:tacticsCost(pIdx,it.name);
+      let note='';
+      if(it.name==='復活ポータル'){
+        const mine=p.leaders.filter(l=>l.down).length,opp=G.players[1-pIdx].leaders.filter(l=>l.down).length;
+        if(mine<=opp)note='条件未達';
+      }
+      if((it.name==='復活ビーコン'||it.name==='復活ポータル')&&!p.leaders.some(l=>l.down))note='ダウン中のリーダーがいない';
+      const canPlay=isTurn&&!G.busy&&!G.choice&&(it.ticket||(!G.tacticsUsed&&!G.tacticsBanned))&&cost<=G.pp&&!note;
+      /* 実機修正8: 選択中タクティクスの2回目タップでプレイ */
+      if(tacSel===i&&canPlay){tacSel=null;await playTactics(pIdx,i);break;}
+      tacSel=i;openTactics(pIdx,true);
+      if(tacSel===i&&!canPlay&&isTurn)toast(note||(cost>G.pp?`PPが足りません（コスト${cost}／PP${G.pp}）`:'今はプレイできません'));
+      break;}
     case 'play-tactics': await playTactics(+el.dataset.p,+el.dataset.i);break;
     case 'trash-tap':{
       const p=G.players[+el.dataset.p];
@@ -3026,6 +3112,7 @@ loadOfficialCards();
 window.__xst={get G(){return G;},get decks(){return decks;},get view(){return view;},
   DATA,validateDeck,matchQuery,LEADER_BY_NAME,CARD_BY_NAME,encodeDeckCode,decodeDeckCode,
   startMatch,resolveAttack,playFromHand,endTurn,openTactics,renderHome,renderBattle,renderEdit,lsGet,LS,
+  chooseCardsSheet,chooseHand,fitStyle,emWidth,
   setDraft:d=>{draft=d;},get draft(){return draft;},
   setPoolFilter:f=>{poolFilter=f;},poolListHTML,
   applyOfficialCards,loadOfficialCards,resolveEdition,editionImage,editionLabel,
