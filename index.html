@@ -58,9 +58,28 @@ label.fl{display:block;font-size:12px;font-weight:700;margin:10px 0 3px;color:va
 #nav button{flex:1;background:none;border:none;padding:11px 0 9px;font-weight:700;color:var(--dim)}
 #nav button.on{color:var(--cyan);box-shadow:inset 0 2px 0 var(--cyan)}
 /* deck list */
-.deckrow{display:flex;gap:10px;align-items:center}
+.deckrow{display:flex;flex-direction:column;gap:6px}
+.deckrow-head{display:flex;gap:10px;align-items:center}
 .deckrow .grow{flex:1;min-width:0}
 .deckname{font-weight:800;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 実機修正14追加: 一覧のリーダー4枚・採用ACE・タクティクス */
+.dlleaders{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.dlaces{display:flex;gap:6px;flex-wrap:wrap}
+.dltacs{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.dllabel{font-size:11px;font-weight:800;color:var(--cyan);margin-top:2px}
+.dlcard{min-width:0}
+.dlcard img{width:100%;display:block;border-radius:6px;border:1px solid #000;
+  box-shadow:inset 0 0 0 1px #2c3644;background:#141b25;object-fit:contain}
+.dlleader img,.dlace img{aspect-ratio:63/88}
+.dlace{width:calc((100% - 18px)/4)}
+.dltac img{aspect-ratio:88/63}
+.dlnoimg{aspect-ratio:63/88;display:flex;align-items:center;justify-content:center;text-align:center;
+  border-radius:6px;border:1px dashed var(--line2);background:#10161f;color:var(--mut);
+  font-size:11px;font-weight:700;padding:4px;word-break:break-all}
+.dltac .dlnoimg{aspect-ratio:88/63}
+.dlempty{opacity:.55}
+.dlname{font-size:10px;font-weight:700;line-height:1.25;margin-top:2px;word-break:break-all}
+.dlsub{font-size:10px;color:var(--mut);font-weight:700}
 .ok{color:var(--green);font-weight:800}.ng{color:var(--red);font-weight:800}
 /* card tile */
 .tile{position:relative;border:2px solid #000;border-radius:8px;background:#141b25;overflow:hidden;
@@ -1339,6 +1358,38 @@ return `<div id="nav">${items.map(([v,label])=>
 
 /* ---------- ホーム ---------- */
 let setupSel=lsGet(LS.lastpair,{p1:null,p2:null,first:'random'});
+/* 実機修正14追加: デッキ一覧にリーダー4枚・採用ACE・タクティクスを表示 */
+function deckListCardHTML(name,img,sub,cls){
+  return `<div class="dlcard ${cls||''}">${img?`<img src="${esc(img)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">`
+    :`<div class="dlnoimg">${esc(name)}</div>`}
+    <div class="dlname">${esc(name)}</div>${sub?`<div class="dlsub">${esc(sub)}</div>`:''}</div>`;
+}
+function deckListExtrasHTML(d){
+  const leaders=[0,1,2,3].map(i=>{
+    const name=d.leaders[i];
+    if(!name) return `<div class="dlcard dlleader dlempty"><div class="dlnoimg">未選択</div><div class="dlname">リーダー${i+1}</div></div>`;
+    const l=LEADER_BY_NAME[name];
+    const img=l?editionImage(l,(d.leaderVariants||{})[name],false):null;
+    return deckListCardHTML(name,img,l?COLOR_JA[l.color]:'','dlleader');
+  }).join('');
+  const aces=Object.entries(d.cards).filter(([n,c])=>c>0&&CARD_BY_NAME[n]&&CARD_BY_NAME[n].ace)
+    .sort((a,b)=>a[0].localeCompare(b[0],'ja'));
+  const aceHTML=aces.length?aces.map(([n,c])=>{
+    const card=CARD_BY_NAME[n];
+    const img=editionImage(card,(d.variants||{})[n],false);
+    return deckListCardHTML(n,img,'×'+c,'dlace');
+  }).join(''):'<div class="small">ACEなし</div>';
+  const tacs=[0,1,2,3,4].map(i=>{
+    const name=d.tactics[i];
+    if(!name) return `<div class="dlcard dltac dlempty"><div class="dlnoimg">未選択</div><div class="dlname">タクティクス${i+1}</div></div>`;
+    const card=CARD_BY_NAME[name];
+    const img=card?editionImage(card,(d.variants||{})[name],false):null;
+    return deckListCardHTML(name,img,'','dltac');
+  }).join('');
+  return `<div class="dlleaders">${leaders}</div>
+    <div class="dllabel">採用ACE</div><div class="dlaces">${aceHTML}</div>
+    <div class="dllabel">タクティクス</div><div class="dltacs">${tacs}</div>`;
+}
 function renderHome(){
   const opts=sel=>decks.map(d=>`<option value="${d.id}" ${d.id===sel?'selected':''}>${esc(d.name)}</option>`).join('');
   if(!deckById(setupSel.p1)) setupSel.p1=decks[0]&&decks[0].id;
@@ -1358,11 +1409,11 @@ function renderHome(){
     <h2>マイデッキ（${decks.length}）</h2>
     <div class="btnrow"><button class="btn" data-act="new-deck">新規デッキ作成</button></div>
     ${decks.map(d=>{const v=validateDeck(d);return `<div class="panel deckrow">
-      <div class="grow"><div class="deckname">${esc(d.name)}</div>
-      <div class="small">${d.leaders.filter(Boolean).map(esc).join(' / ')||'リーダー未選択'}</div>
-      <div class="small">${v.total}/50枚 ACE${v.ace}/8 タクティクス${d.tactics.filter(Boolean).length}/5
+      <div class="deckrow-head"><div class="grow"><div class="deckname">${esc(d.name)}</div>
+      <div class="small">${v.total}/50枚
         ${v.ok?'<span class="ok">構築OK</span>':'<span class="ng">構築NG</span>'}</div></div>
-      <button class="btn sub" data-act="edit-deck" data-id="${d.id}">編集</button>
+      <button class="btn sub" data-act="edit-deck" data-id="${d.id}">編集</button></div>
+      ${deckListExtrasHTML(d)}
     </div>`;}).join('')||'<div class="panel">デッキがありません。新規作成してください。</div>'}
     <div class="btnrow"><button class="btn" data-act="new-deck">新規デッキ作成</button>
       <button class="btn sub" data-act="import-menu">コード取り込み</button></div>
