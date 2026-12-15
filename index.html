@@ -274,8 +274,6 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
 .detailbox.inflow{max-height:158px}
 .sheetbox.inflow{max-height:42dvh}
 .sheetbox.inflow.tacsheet{max-height:none;overflow:visible;display:flex;flex-direction:column}
-.sheet-decide{flex:none;margin-bottom:0}
-.sheet-decide .btn{padding:10px 14px}
 /* タクティクス選択: 先攻後攻＋選択側リーダー */
 .sel-info{font-size:12px;color:var(--mut);margin:2px 0 5px}
 .sel-info b{color:var(--cyan)}
@@ -448,8 +446,6 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
 .tile.fakecard.pickfake{flex:0 0 74px;height:96px;font-size:12.5px}
 .picknotes{font-size:10px;line-height:1.3;margin-top:2px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sheetbox.inflow .sheet-decide{margin-top:4px}
-.sheetbox.inflow .sheet-decide .btn{padding:7px 14px}
 @media (max-height:760px){
   .tile.pick,.tile.fakecard.pickfake{height:82px;flex-basis:66px}
 }
@@ -511,11 +507,6 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
 /* 9: 手札カード間の余白を減らす */
 #hand{gap:3px;padding:2px 1px}
 #tacrow{gap:4px}
-/* 1: 決定ボタンはシート下部に固定し、スクロールしなくても常に見える */
-.sheetbox.inflow .sheet-decide{position:sticky;bottom:0;z-index:2;
-  background:linear-gradient(180deg,rgba(10,15,22,.85),#0a0f16);
-  padding:5px 0 2px;margin-top:4px}
-.sheetbox.inflow .sheet-decide .btn{flex:1;padding:10px 14px;font-size:14px}
 /* 1: 対戦中タクティクスの選択中表示とシート内詳細 */
 .tacitem.sel .tacthumb{outline:2px solid var(--fluor);outline-offset:-1px;
   box-shadow:0 0 7px rgba(169,214,60,.45)}
@@ -1659,26 +1650,38 @@ function chooseCardsSheet(title,cards,opts={}){
   const min=opts.min??1,max=opts.max??1;
   return new Promise((res,rej)=>{registerPlayAbort(rej);
     const selected=new Set();
+    function confirm(){
+      if(!(selected.size>=min&&selected.size<=max))return;
+      const v=[...selected].map(i=>cards[i]);G.choice=null;closeSheet();closeDetail();renderBattle();res(v);
+    }
     function draw(){
       const notes=cards.map((c,i)=>c.note?`${esc(c.name)}: ${esc(c.note)}`:'').filter(Boolean).join(' / ');
+      /* 実機修正9: シート下部固定の決定ボタンはカードを覆うため削除。
+         1枚選択は同じカードの2回目タップで確定し、複数枚選択は
+         カードを覆わない上部案内バーの決定ボタンで確定する。 */
+      if(G.choice&&G.choice.type==='sheet')
+        G.choice.buttons=max>1
+          ?[{label:`決定（${selected.size}/${max}）`,fn:confirm,
+             disabled:!(selected.size>=min&&selected.size<=max)}]
+          :[];
       showSheet(`<div class="ttl pickttl">${esc(title)}</div>
         ${opts.headerHTML||''}
         ${opts.sub?`<div class="small">${esc(opts.sub)}</div>`:''}
+        <div class="small">${max===1
+          ?'タップで選択・詳細／同じカードをもう一度タップで決定'
+          :`タップで選択（${selected.size}/${max}）／上部の決定ボタンで確定`}</div>
         <div class="pickrow">${opts.optionalLabel
           ?`<button class="tile fakecard pickfake" data-act="sheet-none" data-key="fakecard"><span>${esc(opts.optionalLabel)}</span></button>`:''}${cards.map((c,i)=>
           tileHTML(c.name,{act:'sheet-card',pick:true,data:`data-i="${i}"`,key:'sheet-'+c.name+'-'+i,
             cls:(c.dim?'dim ':'')+(selected.has(i)?'sel':'')})).join('')}</div>
-        ${notes?`<div class="small picknotes">${notes}</div>`:''}
-        <div class="btnrow sheet-decide">
-          <button class="btn" data-act="sheet-confirm" ${selected.size>=min&&selected.size<=max?'':'disabled'}>
-            決定（${selected.size}/${max}）${max===1&&selected.size?'／同じカード再タップでも決定':''}</button>
-        </div>`);
+        ${notes?`<div class="small picknotes">${notes}</div>`:''}`);
+      if(view==='battle')renderBattle();
     }
     G.choice={type:'sheet',pick:i=>{
         if(cards[i].dim){showDetail(detailHTMLFor(cards[i].name));renderBattle();return;}
         /* 実機修正8: 1枚選択では選択中カードの2回目タップで確定 */
         if(max===1&&selected.has(i)&&selected.size>=min){
-          const v=[...selected].map(j=>cards[j]);G.choice=null;closeSheet();closeDetail();res(v);return;
+          const v=[...selected].map(j=>cards[j]);G.choice=null;closeSheet();closeDetail();renderBattle();res(v);return;
         }
         showDetail(detailHTMLFor(cards[i].name));
         if(max===1){selected.clear();selected.add(i);}
@@ -1686,8 +1689,8 @@ function chooseCardsSheet(title,cards,opts={}){
         else if(selected.size<max)selected.add(i);
         draw();
       },
-      confirm:()=>{const v=[...selected].map(i=>cards[i]);G.choice=null;closeSheet();res(v);},
-      none:()=>{G.choice=null;closeSheet();res([]);}};
+      confirm,
+      none:()=>{G.choice=null;closeSheet();closeDetail();renderBattle();res([]);}};
     draw();
   });
 }
@@ -3033,7 +3036,6 @@ document.addEventListener('click',async e=>{
     case 'tacset-confirm': if(G.choice&&G.choice.type==='tacset')G.choice.confirm();break;
     case 'fake-pick': if(G.choice&&G.choice.type==='hand'&&G.choice.fake)G.choice.fake();break;
     case 'deck-review-ok': if(G.choice&&G.choice.type==='deckreview')G.choice.pick();break;
-    case 'sheet-confirm': if(G.choice&&G.choice.type==='sheet')G.choice.confirm();break;
     case 'sheet-none': if(G.choice&&G.choice.type==='sheet')G.choice.none();break;
     case 'alloc-plus': if(G.choice&&G.choice.type==='alloc')G.choice.plus(+el.dataset.i);break;
     case 'alloc-minus': if(G.choice&&G.choice.type==='alloc')G.choice.minus(+el.dataset.i);break;
