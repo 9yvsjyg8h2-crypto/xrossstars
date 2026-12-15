@@ -12,5 +12,26 @@
       "source": "/apple-touch-icon.png",
       "destination": "/api/icon?size=apple"
     }
-  ]
+  ],
+  "images": {
+    "sizes": [
+      192,
+      256,
+      384,
+      512
+    ],
+    "qualities": [
+      75
+    ],
+    "formats": [
+      "image/webp"
+    ],
+    "minimumCacheTTL": 2592000,
+    "remotePatterns": [
+      {
+        "protocol": "https",
+        "hostname": "assets.xross-stars.com"
+      }
+    ]
+  }
 }

@@ -670,6 +670,13 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
 .varbtn{display:flex;align-items:center;gap:8px;text-align:left}
 .varthumb{width:34px;aspect-ratio:63/88;object-fit:cover;border-radius:4px;flex:none}
 .varthumb.tac{width:52px;aspect-ratio:88/63}
+
+/* 実機修正24: 長押し原寸表示。iOSの長押しコールアウト・選択を抑え、
+   ダブルタップズーム待ちも無くす（通常タップ操作はそのまま） */
+button{touch-action:manipulation}
+.tile,.leader,.mini,.tacthumb,.dlcard,.ldpat-facebtn{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.tile img,.leader img,.mini img,.tacthumb img,.dlcard img{-webkit-touch-callout:none;pointer-events:none}
+.detailimg,.ldimg{-webkit-touch-callout:none}
 </style>
 </head>
 <body>
@@ -906,6 +913,29 @@ function editionImage(obj,variant,awakened){
   if(variant==='parallel') return obj.imgParallel||obj.img||null;
   return awakened?(obj.imgAwk||obj.img||null):(obj.img||null);
 }
+/* 実機修正24: 軽量化。公式画像は原寸716x996・約1.5MBのPNGしかなく縮小版が
+   無い（クエリ指定も無効を確認済み）ため、小さい表示はVercel画像最適化
+   (/_vercel/image、vercel.jsonのimages設定)で縮小WebPを取得する。
+   幅は表示サイズx3を下回らない段（192/256/384/512）から選ぶ。
+   最適化が使えない環境（ローカル・他ホスティング）ではonerrorで原寸へ
+   フォールバックする。詳細・全画面ズームは原寸のまま。 */
+const THUMB_WIDTHS=[192,256,384,512];
+function thumbUrl(url,w){
+  if(!url||!/^https:\/\/assets\.xross-stars\.com\//.test(url))return url;
+  if(typeof location!=='undefined'&&location.protocol!=='http:'&&location.protocol!=='https:')return url;
+  const size=THUMB_WIDTHS.find(x=>x>=(w||256))||512;
+  return '/_vercel/image?url='+encodeURIComponent(url)+'&w='+size+'&q=75';
+}
+function imgFallback(el){
+  const full=el&&el.dataset?el.dataset.full:null;
+  if(full&&el.getAttribute('src')!==full){el.setAttribute('src',full);return;}
+  if(el)el.remove();
+}
+function cardImg(url,alt,cls,w){
+  if(!url)return '';
+  return `<img${cls?` class="${cls}"`:''} src="${esc(thumbUrl(url,w))}" data-full="${esc(url)}"`
+    +` alt="${esc(alt||'')}" loading="lazy" decoding="async" onerror="imgFallback(this)">`;
+}
 function migrateDeckVariants(){
   // 旧保存形式（'parallel'/'normal'）を実在する版キーへ移行する。
   // API未取得時は呼ばれず、未知の版キーはそのまま保持する（壊さない）。
@@ -927,7 +957,7 @@ function migrateDeckVariants(){
 function apiStatusText(){
   const s=officialState;
   switch(s.state){
-    case 'ok': return `公式カード情報: 取得済み（${s.source==='proxy'?'プロキシ経由':'公式API直接'}、${s.total}件中、収録プールへ${s.matchedEditions}版を反映）`;
+    case 'ok': return `公式カード情報: 取得済み（${s.source==='proxy'?'プロキシ経由':s.source==='cache'?'端末キャッシュ':'公式API直接'}、${s.total}件中、収録プールへ${s.matchedEditions}版を反映）`;
     case 'cache': return '公式カード情報: キャッシュ表示中（更新中）';
     case 'cache-stale': return '公式カード情報: キャッシュ表示中（更新に失敗しました）';
     case 'fallback': return '公式カード情報: 取得できませんでした（プロキシ未併設・CORS等）。文字タイル＋要約テキストで表示中';
@@ -968,6 +998,13 @@ async function loadOfficialCards(){
   if(cached&&Array.isArray(cached.cards)&&cached.cards.length){
     applyOfficialCards(cached.cards,'cache');
     officialState.state='cache';
+    /* 実機修正24: 6時間以内のキャッシュは再取得しない（起動の軽量化）。
+       新弾反映は最大6時間遅れるが、版・画像はキャッシュで足りる。 */
+    if(cached.fetchedAt&&Date.now()-cached.fetchedAt<6*3600*1000){
+      officialState.state='ok';officialState.source='cache';
+      rerenderAfterOfficial();
+      return officialState;
+    }
   }
   if(typeof fetch!=='function'){
     officialState.state=cached?'cache-stale':'fallback';
@@ -1186,7 +1223,7 @@ if(opts.pick){
 /* 候補選択用: 色バーなし、イラスト中心＋下に名前テキスト */
 return `<button class="tile pick ${opts.cls||''}" data-act="${opts.act||'detail'}" data-name="${esc(name)}"
 ${opts.key?`data-key="${esc(opts.key)}"`:''} ${opts.data||''} ${opts.disabled?'disabled':''}>
-${img?`<img src="${esc(img)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">`:'<span class="picknoimg"></span>'}
+${img?cardImg(img,name,'',256):'<span class="picknoimg"></span>'}
 <span class="picknm">${esc(name)}${promo?'（プロモ）':parallel?'（P）':''}</span>
 ${opts.count?`<span class="cnt">×${opts.count}</span>`:''}
 </button>`;
@@ -1195,7 +1232,7 @@ return `<button class="tile ${c&&c.kind==='T'?'tac ':''}${opts.noBar?'nobar ':''
 ${opts.key?`data-key="${esc(opts.key)}"`:''} ${opts.data||''} ${opts.disabled?'disabled':''}>
 ${opts.noBar?'':`<div class="bar c-${color}"></div>`}
 <div class="nm">${esc(name)}</div><div class="meta">${esc(meta)}</div>
-${img?`<img src="${esc(img)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">`:''}
+${img?cardImg(img,name,'',c&&c.kind==='T'?384:256):''}
 ${parallel?'<span class="pbadge">パラレル</span>':''}${promo?'<span class="prbadge">プロモ</span>':''}
 ${opts.badge?`<span class="wbadge">${esc(opts.badge)}</span>`:''}
 ${opts.count?`<span class="cnt">×${opts.count}</span>`:''}
@@ -1217,7 +1254,7 @@ if(variant===undefined&&G){
 }
 const edition=resolveEdition(obj,variant);
 const img=editionImage(obj,variant,opts.awakened);
-const imgHTML=img?`<img class="detailimg${c&&c.kind==='T'?' tac':''}" src="${esc(img)}" alt="${esc(name)}" onerror="this.remove()">`:'';
+const imgHTML=img?`<img class="detailimg${c&&c.kind==='T'?' tac':''}" src="${esc(img)}" data-full="${esc(img)}" alt="${esc(name)}" decoding="async" onerror="imgFallback(this)">`:'';
 const editionLine=edition?`<div class="small">版: ${esc(editionLabel(edition))}${edition.productName?'（'+esc(edition.productName)+'）':''}</div>`
 :(!isLeader&&c.cardNo?`<div class="small">型番: ${esc(c.cardNo)}</div>`:'');
 if(isLeader){
@@ -1372,7 +1409,7 @@ function revealCardHTML(name){
   if(G)for(const p of G.players)if(p.variants&&p.variants[name]){variant=p.variants[name];break;}
   const img=c?editionImage(c,variant,false):null;
   const meta=c?`${KIND_JA[c.kind]} ${COLOR_JA[c.color]} コスト${c.cost}`:'';
-  return `<div class="revealcard">${img?`<img src="${esc(img)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">`:''}
+  return `<div class="revealcard">${img?cardImg(img,name,'',256):''}
     <div class="rnm">《${esc(name)}》</div><div class="small">${esc(meta)}</div></div>`;
 }
 function flushReveals(){
@@ -1406,7 +1443,7 @@ let setupSel=lsGet(LS.lastpair,{p1:null,p2:null,first:'random'});
    実機修正16: 画像をかなり小さくし、1画面に3デッキくらい映る密度へ。
    リーダー4枚と採用ACEを同じ行に並べ、名前は1行省略、ACE枚数はバッジ表示。 */
 function deckListCardHTML(name,img,cls,badge){
-  return `<div class="dlcard ${cls||''}">${img?`<img src="${esc(img)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">`
+  return `<div class="dlcard ${cls||''}">${img?cardImg(img,name,'',256)
     :`<div class="dlnoimg">${esc(name)}</div>`}${badge?`<span class="dlbadge">${esc(badge)}</span>`:''}
     <div class="dlname">${esc(name)}</div></div>`;
 }
@@ -1535,7 +1572,7 @@ function leaderSlotHTML(d,i){
   const img=editionImage(l,d.leaderVariants[name],false);
   return `<button class="slot filled" data-act="pick-leader" data-i="${i}">
     <div class="bar c-${l.color}"></div>
-    ${img?`<img class="slotimg" src="${esc(img)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">`:''}
+    ${img?cardImg(img,name,'slotimg',192):''}
     <div class="nm">${esc(name)}${isParallelVariant(l,d.leaderVariants[name])?'（パラレル）':''}</div>
     <div class="meta">${COLOR_JA[l.color]} HP${l.hpPre}→${l.hpPost}</div></button>`;
 }
@@ -1545,7 +1582,7 @@ function tacticsSlotHTML(d,i){
   const c=CARD_BY_NAME[name];
   const img=editionImage(c,(d.variants||{})[name],false);
   return `<button class="slot filled tac-slot" data-act="pick-tactics" data-i="${i}">
-    ${img?`<img class="slotimg tac" src="${esc(img)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">`:''}
+    ${img?cardImg(img,name,'slotimg tac',256):''}
     <div class="nm">${esc(name)}</div><div class="meta">${esc(c.subtype||'')} コスト${c.cost}</div></button>`;
 }
 /* 入れられる（条件を満たす）カードを上に。条件外も専用以外は追加できる。 */
@@ -1703,7 +1740,7 @@ function leaderPickTileHTML(l,i,edition){
     &&(leaderDetailSel.variant||null)===(edition?edition.key:null);
   return `<button class="tile leaderpick ${dup?'dim':''} ${sel||showing?'sel':''}" data-act="leader-pick-detail"
     data-name="${esc(l.name)}" data-i="${i}" data-variant="${esc(edition?edition.key:'')}">
-    <span class="lpimg">${img?`<img src="${esc(img)}" alt="${esc(l.name)}" loading="lazy" onerror="this.remove()">`:''}</span>
+    <span class="lpimg">${img?cardImg(img,l.name,'',192):''}</span>
     <span class="lpnm">${esc(l.name)}${edition?(isPromoEdition(edition)?'（プロモ）':'（P）'):''}</span>
     <span class="lpmeta">${COLOR_JA[l.color]} HP${l.hpPre}→${l.hpPost}${edition?' '+esc(edition.productCode):''}</span>
   </button>`;
@@ -1724,7 +1761,7 @@ function leaderPatternsHTML(l,sel){
     return `<button type="button" class="ldpat-facebtn" data-act="leader-face-zoom"
       data-url="${esc(url)}" data-label="${esc(name)} ${label}"
       aria-label="${esc(name)} ${label}を拡大表示">
-      <figure class="ldpat-face"><span class="ldpat-img"><img src="${esc(url)}" alt="${esc(name)} ${label}" loading="lazy" onerror="this.remove()"></span>
+      <figure class="ldpat-face"><span class="ldpat-img">${cardImg(url,name+' '+label,'',256)}</span>
       <figcaption>${label}</figcaption></figure></button>`;
   };
   if(!editions.length){
@@ -1787,7 +1824,7 @@ function leaderDetailPanelHTML(i){
     const ced=resolveEdition(c,draft.variants[dn]);
     const text=(ced&&ced.effect)||c.text;
     return `<div class="ldded">
-      ${cimg?`<img class="ldded-img" src="${esc(cimg)}" alt="${esc(dn)}" loading="lazy" onerror="this.remove()">`:''}
+      ${cimg?cardImg(cimg,dn,'ldded-img',192):''}
       <div class="ldded-body">
         <div class="ldded-nm">${esc(dn)} <span class="ldded-meta">${KIND_JA[c.kind]} ${COLOR_JA[c.color]} コスト${c.cost}${c.ace?' ACE':''}</span></div>
         <div class="ldded-txt">${esc(text||'（テキスト未確認）')}</div>
@@ -1798,7 +1835,7 @@ function leaderDetailPanelHTML(i){
   const addLabel=sameVariant?'設定中':inSlot?'この版に変更':'デッキに追加';
   return `<div class="ldpanel">
     <div class="ldhead">
-      ${img?`<img class="ldimg" src="${esc(img)}" alt="${esc(l.name)}" onerror="this.remove()">`
+      ${img?`<img class="ldimg" src="${esc(img)}" data-full="${esc(img)}" alt="${esc(l.name)}" decoding="async" onerror="imgFallback(this)">`
         :'<div class="ldimg ldnoimg">画像なし</div>'}
       <div class="ldmeta">
         <div class="ldnmrow"><div class="ldnm">${esc(l.name)}${edition&&edition.isParallel?'（パラレル）':''}</div>
@@ -1916,7 +1953,7 @@ function variantBtns(name,isLeader){
     <div class="btnrow" style="flex-direction:column">
     ${obj.editions.map(e=>`<button class="btn varbtn ${curEdition&&curEdition.key===e.key?'':'sub'}"
       data-act="set-variant" data-name="${esc(name)}" data-v="${esc(e.key)}" data-leader="${isLeader?1:0}">
-      ${e.imageUrl?`<img class="varthumb${obj.kind==='T'?' tac':''}" src="${esc(e.imageUrl)}" alt="" loading="lazy" onerror="this.remove()">`:''}
+      ${e.imageUrl?cardImg(e.imageUrl,'','varthumb'+(obj.kind==='T'?' tac':''),192):''}
       <span>${esc(editionLabel(e))}${e.productName?'（'+esc(e.productName)+'）':''}</span></button>`).join('')}
     </div>
     <div class="small">版は表示のみに反映され、構築判定はカード名単位です。</div>`;
@@ -2034,7 +2071,7 @@ function leaderTileHTML(pIdx,i){
   return `<button class="leader ${l.down?'down':''} ${l.awakened?'awk':''} ${cand?'cand':''} ${inert?'dim':''}"
     data-act="leader-tap" data-p="${pIdx}" data-i="${i}" data-key="leader-${pIdx}-${i}">
     <div class="bar c-${d.color}"></div>
-    ${img?`<img src="${esc(img)}" alt="${esc(l.name)}" loading="lazy" onerror="this.remove()">`:''}
+    ${img?cardImg(img,l.name,'',256):''}
     <div class="lbody">
     <div class="nm"${fitStyle(nmText,11)}>${esc(nmText)}</div>
     <div class="st"${fitStyle(stText,11)}>${stText}</div>
@@ -2081,7 +2118,7 @@ function playPanelHTML(){
     <span>${p.playArea.length}</span>
     <button class="playswitch" data-act="play-switch" title="プレイエリア切替">⇄ P${other+1}</button></div>
     <div class="playarea">${p.playArea.map(n=>{const im=editionImage(CARD_BY_NAME[n],p.variants[n],false);
-      return `<button class="mini" data-act="detail" data-name="${esc(n)}" data-key="play-${viewIdx}-${esc(n)}-${p.playArea.slice(0,p.playArea.indexOf(n)).filter(x=>x===n).length}">${im?`<img src="${esc(im)}" alt="" loading="lazy" onerror="this.remove()">`:''}<span class="mn">${esc(n)}</span></button>`;}).join('')
+      return `<button class="mini" data-act="detail" data-name="${esc(n)}" data-key="play-${viewIdx}-${esc(n)}-${p.playArea.slice(0,p.playArea.indexOf(n)).filter(x=>x===n).length}">${im?cardImg(im,n,'',192):''}<span class="mn">${esc(n)}</span></button>`;}).join('')
       ||'<span class="empty">プレイエリア（空）</span>'}</div></div>`;
 }
 function renderBattle(){
@@ -2103,7 +2140,7 @@ function renderBattle(){
       </div>
     </div>`
   :`<div id="handwrap"><div id="handhead"><span class="grow">手札</span>
-      <span class="mut small">タップでプレイ</span><span>${me.hand.length}</span></div>
+      <span class="mut small">タップでプレイ／長押しで拡大</span><span>${me.hand.length}</span></div>
       <div id="hand">${handChoice&&G.choice.fakeLabel
         ?`<button class="tile fakecard" data-act="fake-pick" data-key="fakecard"><span>${esc(G.choice.fakeLabel)}</span></button>`:''}${me.hand.map((n,i)=>{
         const c=CARD_BY_NAME[n];
@@ -3552,7 +3589,7 @@ function openTactics(pIdx,keepSel){
       const im=editionImage(CARD_BY_NAME[it.name],p.variants[it.name],false);
       return `<div class="tacitem ${tacSel===i?'sel':''}">
         <button class="tacthumb ${tacSel===i?'sel':''}" data-act="tactics-detail" data-i="${i}" data-p="${pIdx}">
-          ${im?`<img src="${esc(im)}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">`:''}<span>${esc(it.name)}</span></button>
+          ${im?cardImg(im,it.name,'',384):''}<span>${esc(it.name)}</span></button>
         <div class="tacmeta"><b>《${esc(it.name)}》</b><span class="small">コスト${cost}${note?'／'+esc(note):''}</span></div>
         ${equip
           /* 実機修正10: 装備はプレイボタンを挟まず、タップ→装備先リーダータップで確定 */
@@ -3748,6 +3785,40 @@ function render(){
 }
 
 /* ---------- イベント ---------- */
+/* 実機修正24: 長押しで原寸表示。手札・場・一覧など画像のあるカードを
+   450ms押し続けると原寸ズーム（枠外タップ／閉じるで閉じる）を開く。
+   通常タップ（1タッププレイ・2回タップ確定・対象選択）は妨げない:
+   移動・離す・スクロールでキャンセルし、長押し成立後のclickは1回だけ
+   握りつぶして誤プレイを防ぐ。 */
+let lpTimer=null,lpStart=null,lpSuppressClickUntil=0;
+function lpCancel(){if(lpTimer){clearTimeout(lpTimer);lpTimer=null;}lpStart=null;}
+document.addEventListener('pointerdown',e=>{
+  if(e.button!==undefined&&e.button!==0)return;
+  if(e.target.closest&&e.target.closest('#zoom'))return;
+  const host=e.target.closest&&e.target.closest('button,[data-act]');
+  const img=(e.target.closest&&e.target.closest('img[data-full]'))
+    ||(host?host.querySelector('img[data-full]'):null);
+  if(!img)return;
+  lpCancel();
+  lpStart={x:e.clientX,y:e.clientY};
+  const full=img.dataset.full,label=img.alt||(host.dataset&&host.dataset.name)||'';
+  lpTimer=setTimeout(()=>{
+    lpTimer=null;lpSuppressClickUntil=Date.now()+700;
+    if(navigator.vibrate)try{navigator.vibrate(10);}catch(err){}
+    openFaceZoom(full,label);
+  },450);
+},{passive:true});
+document.addEventListener('pointermove',e=>{
+  if(lpTimer&&lpStart&&Math.hypot(e.clientX-lpStart.x,e.clientY-lpStart.y)>12)lpCancel();
+},{passive:true});
+document.addEventListener('pointerup',lpCancel,{passive:true});
+document.addEventListener('pointercancel',lpCancel,{passive:true});
+document.addEventListener('contextmenu',e=>{
+  if(e.target.closest&&e.target.closest('button img,img[data-full]'))e.preventDefault();
+});
+document.addEventListener('click',e=>{
+  if(Date.now()<lpSuppressClickUntil){lpSuppressClickUntil=0;e.stopPropagation();e.preventDefault();}
+},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeFaceZoom();});
 document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]');
@@ -4099,7 +4170,7 @@ window.__xst={get G(){return G;},get decks(){return decks;},get view(){return vi
   get leaderDetailSel(){return leaderDetailSel;},
   setListMode:(t,m)=>{if(t==='leader')leaderListMode=m;else poolListMode=m;},
   applyOfficialCards,loadOfficialCards,resolveEdition,editionImage,editionLabel,isPromoEdition,openTacticsPicker,openFaceZoom,closeFaceZoom,
-  fetchOfficialDeck,convertOfficialDeck,importOfficialDeck,mergeOfficialEditions,
+  fetchOfficialDeck,convertOfficialDeck,importOfficialDeck,mergeOfficialEditions,thumbUrl,cardImg,imgFallback,
   get officialState(){return officialState;}};
 </script>
 </body>
