@@ -517,6 +517,18 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
   .playarea,#battle.compact .playarea{height:34px}
   .playarea .mini img,#battle.compact .playarea .mini img{height:20px}
 }
+
+/* --- 実機修正10 (2026-12-15): 装備先直接選択・選択肢横並び --- */
+/* 装備できないリーダーは暗く inert */
+.leader.dim{opacity:.45;filter:grayscale(.6)}
+/* 行動選択肢は狭めボタンを横に並べ、戻るも同じ行（スクロール不要） */
+.sheetbox .ttl.optttl{font-size:13.5px;line-height:1.35;margin-bottom:4px}
+.optrow{display:flex;gap:6px;flex-wrap:nowrap;margin:4px 0 2px;align-items:stretch}
+.optrow .btn{flex:1 1 0;min-width:0;padding:9px 4px;font-size:13px;line-height:1.3;
+  white-space:normal;word-break:break-word}
+.optrow .btn.optback{flex:0 1 auto;font-size:11.5px;padding:9px 7px}
+.btnrow.sheetback{margin:4px 0 0}
+.btnrow.sheetback .btn{padding:6px 8px;font-size:12px}
 </style>
 </head>
 <body>
@@ -1149,7 +1161,7 @@ function closeDetail(){
 function showSheet(html){
   /* プレイ中のシート選択でも「戻る（使用前に戻す）」を常に出す */
   if(playSession&&G&&G.busy&&!html.includes('data-act="play-back"'))
-    html+=`<div class="btnrow"><button class="btn sub" data-act="play-back">戻る（使用前に戻す）</button></div>`;
+    html+=`<div class="btnrow sheetback"><button class="btn sub" data-act="play-back">戻る（使用前に戻す）</button></div>`;
   sheetState=html;detailOverSheet=false;
   if(refreshSlot())return;
   morphHTML($('#sheet'),`<div class="sheetbox">${html}</div>`);
@@ -1490,12 +1502,14 @@ function leaderTileHTML(pIdx,i){
   const p=G.players[pIdx],l=p.leaders[i],d=LEADER_BY_NAME[l.name];
   const cand=G.choice&&G.choice.type==='leader'&&(G.choice.cands.some(c=>c.p===pIdx&&c.idx===i)
     ||(G.choice.highlight||[]).some(c=>c.p===pIdx&&c.idx===i));
+  /* 実機修正10: 装備先選択では装備できないリーダーを暗く inert にする */
+  const inert=G.choice&&G.choice.type==='leader'&&G.choice.inertNonCand&&!cand;
   const img=editionImage(d,l.variant,l.awakened);
   const nmText=l.name+(isParallelVariant(d,l.variant)?'（P）':'');
   const stText=l.down?'DOWN':`HP${effHp(l)}/${hpMax(l)}`;
   const st2Text=`DMG${l.dmg} ATK${atkOf(p,l)}`;
   const eqText=l.eq.map(n=>EQ_SHORT[n]||n).join('・');
-  return `<button class="leader ${l.down?'down':''} ${l.awakened?'awk':''} ${cand?'cand':''}"
+  return `<button class="leader ${l.down?'down':''} ${l.awakened?'awk':''} ${cand?'cand':''} ${inert?'dim':''}"
     data-act="leader-tap" data-p="${pIdx}" data-i="${i}" data-key="leader-${pIdx}-${i}">
     <div class="bar c-${d.color}"></div>
     ${img?`<img src="${esc(img)}" alt="${esc(l.name)}" loading="lazy" onerror="this.remove()">`:''}
@@ -1638,9 +1652,13 @@ function chooseLeader(title,cands,opts={}){
 }
 function chooseOption(title,options,sub,headerHTML){
   return new Promise((res,rej)=>{registerPlayAbort(rej);
-    showSheet(`<div class="ttl">${esc(title)}</div>${headerHTML||''}${sub?`<div class="small">${esc(sub)}</div>`:''}
-      <div class="btnrow" style="flex-direction:column">
-      ${options.map((o,i)=>`<button class="btn ${o.sub?'sub':''}" data-act="opt-pick" data-i="${i}">${esc(o.label)}</button>`).join('')}
+    /* 実機修正10: 行動選択肢は縦並び大ボタン＋スクロールではなく、
+       狭めのボタンを横に並べ、戻るも同じ行でスクロールなしに見せる */
+    const backBtn=(playSession&&G&&G.busy)
+      ?`<button class="btn sub optback" data-act="play-back">戻る（使用前に戻す）</button>`:'';
+    showSheet(`<div class="ttl optttl">${esc(title)}</div>${headerHTML||''}${sub?`<div class="small">${esc(sub)}</div>`:''}
+      <div class="optrow">
+      ${options.map((o,i)=>`<button class="btn ${o.sub?'sub':''}" data-act="opt-pick" data-i="${i}">${esc(o.label)}</button>`).join('')}${backBtn}
       </div>`);
     G.choice={type:'option',pick:i=>{G.choice=null;closeSheet();res(options[i].value);}};
   });
@@ -2348,7 +2366,7 @@ async function healDistribute(pIdx,total,label){
           <button data-act="alloc-minus" data-i="${i}">−</button><b>${alloc[i]}</b>
           <button data-act="alloc-plus" data-i="${i}">＋</button></div>`).join('')}
         <div class="small">合計 ${sum}/${total}（10単位）</div>
-        <div class="btnrow"><button class="btn" data-act="alloc-confirm">決定</button></div>`);
+        <div class="btnrow sheetback"><button class="btn" data-act="alloc-confirm">決定</button>${(playSession&&G.busy)?'<button class="btn sub" data-act="play-back">戻る（使用前に戻す）</button>':''}</div>`);
     }
     G.choice={type:'alloc',
       plus:i=>{const sum=Object.values(alloc).reduce((a,b)=>a+b,0);
@@ -2360,12 +2378,15 @@ async function healDistribute(pIdx,total,label){
     draw();
   });
 }
-async function resolveTactics(pIdx,name){
+async function resolveTactics(pIdx,name,presetLeader){
   const p=G.players[pIdx],opp=G.players[1-pIdx],oppIdx=1-pIdx;
   if(EQUIP_TACTICS.includes(name)){
     const cands=aliveIdx(p).filter(i=>!p.leaders[i].eq.includes(name)).map(idx=>({p:pIdx,idx}));
     if(!cands.length){log(`《${name}》: 装備できるリーダーがいない`);return false;}
-    const c=await chooseLeader(`《${name}》: 装備するリーダーを選択`,cands,{cancel:true,force:cands.length>1});
+    /* 実機修正10: シートでタップした時点で装備先を選んでいる場合はそのまま装備する */
+    const c=(presetLeader&&cands.some(x=>x.p===presetLeader.p&&x.idx===presetLeader.idx))
+      ?presetLeader
+      :await chooseLeader(`《${name}》: 装備するリーダーを選択`,cands,{cancel:true,force:cands.length>1});
     if(!c) return false;
     p.leaders[c.idx].eq.push(name);
     log(`「${p.leaders[c.idx].name}」に《${name}》を装備した`);
@@ -2684,31 +2705,67 @@ function openTactics(pIdx,keepSel){
         if(mine<=opp) note='条件未達（自ダウン数が相手より多くない）';
       }
       if((it.name==='復活ビーコン'||it.name==='復活ポータル')&&!p.leaders.some(l=>l.down)) note='ダウン中のリーダーがいない';
-      const canPlay=isTurn&&!G.busy&&!G.choice&&(it.ticket||(!G.tacticsUsed&&!G.tacticsBanned))&&cost<=G.pp&&!note;
+      const equip=EQUIP_TACTICS.includes(it.name);
+      if(equip&&isTurn&&!aliveIdx(p).some(li=>!p.leaders[li].eq.includes(it.name)))
+        note='装備できるリーダーがいない';
+      const canPlay=isTurn&&!G.busy&&(!G.choice||G.choice.tacEquip)
+        &&(it.ticket||(!G.tacticsUsed&&!G.tacticsBanned))&&cost<=G.pp&&!note;
       const im=editionImage(CARD_BY_NAME[it.name],null,false);
       return `<div class="tacitem ${tacSel===i?'sel':''}">
         <button class="tacthumb ${tacSel===i?'sel':''}" data-act="tactics-detail" data-i="${i}" data-p="${pIdx}">
           ${im?`<img src="${esc(im)}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">`:''}<span>${esc(it.name)}</span></button>
         <div class="tacmeta"><b>《${esc(it.name)}》</b><span class="small">コスト${cost}${note?'／'+esc(note):''}</span></div>
-        <button class="btn ${canPlay?'':'sub'} tacplay" data-act="play-tactics"
-          data-p="${pIdx}" data-i="${i}" ${canPlay?'':'disabled'}>${tacSel===i?'《'+esc(it.name)+'》をプレイ':'プレイ'}</button>
+        ${equip
+          /* 実機修正10: 装備はプレイボタンを挟まず、タップ→装備先リーダータップで確定 */
+          ?`<button class="btn ${canPlay?'':'sub'} tacplay" data-act="tactics-detail"
+            data-p="${pIdx}" data-i="${i}" ${canPlay?'':'disabled'}>${tacSel===i?'装備先を選択中':'装備先を選ぶ'}</button>`
+          :`<button class="btn ${canPlay?'':'sub'} tacplay" data-act="play-tactics"
+            data-p="${pIdx}" data-i="${i}" ${canPlay?'':'disabled'}>${tacSel===i?'《'+esc(it.name)+'》をプレイ':'プレイ'}</button>`}
       </div>`;
     }).join('')}</div>
     ${tacSel!==null&&items[tacSel]?(()=>{const nm=items[tacSel].name,c=CARD_BY_NAME[nm];
       const ed=c?resolveEdition(c,null):null;
       const tx=(ed&&ed.effect)||(c&&c.text)||'';
-      return `<div class="tacdetail"><b>《${esc(nm)}》</b> <span class="small">もう一度タップでプレイ</span><div class="txt">${esc(tx)}</div></div>`;})():''}
+      const guide=EQUIP_TACTICS.includes(nm)&&isTurn
+        ?'光っている装備可能なリーダーをタップするとすぐに装備します'
+        :'もう一度タップでプレイ';
+      return `<div class="tacdetail"><b>《${esc(nm)}》</b> <span class="small">${guide}</span><div class="txt">${esc(tx)}</div></div>`;})():''}
     ${isTurn&&G.tacticsBanned?'<div class="small">ラウンド先攻の初ターンはタクティクスをプレイできません（PPチケットは除く前提）。</div>':''}
     ${isTurn&&G.tacticsUsed?'<div class="small">このターンは既にタクティクスをプレイしています（1ターン1枚）。</div>':''}
     <div class="btnrow"><button class="btn sub" data-act="close-sheet">閉じる（伏せに戻る）</button></div>`);
 }
-async function playTactics(pIdx,itemIdx){
+/* 実機修正10: 装備タクティクスをタップしたら装備可能なリーダーを光らせ、
+   そのリーダーのタップで即装備する（詳細はシート内に残す） */
+function armEquipTactics(pIdx,itemIdx){
+  const p=G.players[pIdx];
+  const items=[];if(p.ticket)items.push({name:'PPチケット',ticket:true});
+  p.tacticsSet.forEach(name=>items.push({name}));
+  const it=items[itemIdx];if(!it)return false;
+  const cands=aliveIdx(p).filter(li=>!p.leaders[li].eq.includes(it.name))
+    .map(idx=>({p:pIdx,idx}));
+  if(!cands.length){G.choice=null;return false;}
+  G.choice={type:'leader',cands,altCands:[],buttons:[],highlight:[],
+    inertNonCand:true,tacEquip:{p:pIdx,itemIdx,name:it.name},
+    pick:c=>{G.choice=null;tacSel=null;playTactics(pIdx,itemIdx,c);}};
+  G.msg=`《${it.name}》: 装備するリーダーを選択`;
+  G.sub='光っているリーダーをタップするとすぐに装備します';
+  return true;
+}
+async function playTactics(pIdx,itemIdx,presetLeader){
   const p=G.players[pIdx];
   const items=[];
   if(p.ticket) items.push({name:'PPチケット',ticket:true});
   p.tacticsSet.forEach(name=>items.push({name}));
   const it=items[itemIdx];if(!it) return;
   snapshot();G.busy=true;G.deckLog=[];deckTrack=true;closeSheet();
+  /* 実機修正10: アタックカードと同じく「戻る（使用前に戻す）」で戻れるようにする。
+     選択途中はシート側にも戻るが出て、解決後は細いバーに残る。 */
+  playSession={snap:undoStack[undoStack.length-1],abort:null,name:it.name};
+  showDetail(detailHTMLFor(it.name,`<div class="btnrow">
+    <button class="btn sub" data-act="play-back">戻る（使用前に戻す）</button></div>
+    <div class="small">プレイ中です。対象を選んでください。戻るで使用前の状態に戻れます。</div>`),
+    {type:'playing',name:it.name},{hideClose:true});
+  renderBattle();
   try{
     if(it.ticket){
       p.ticket=false;p.trashUp.push('PPチケット');G.pp+=1;
@@ -2718,13 +2775,28 @@ async function playTactics(pIdx,itemIdx){
       const cost=tacticsCost(pIdx,it.name);
       const before=JSON.stringify(G);
       p.tacticsSet.splice(p.tacticsSet.indexOf(it.name),1);
-      const ok=await resolveTactics(pIdx,it.name);
-      if(!ok){G=JSON.parse(before);undoStack.pop();G.busy=false;renderBattle();return;}
+      const ok=await resolveTactics(pIdx,it.name,presetLeader);
+      if(!ok){G=JSON.parse(before);undoStack.pop();playSession=null;
+        pendingReveals=[];G.busy=false;closeDetail();renderBattle();return;}
       G.pp-=cost;G.tacticsUsed=true;
       log(`プレイヤー${pIdx+1}はタクティクス《${it.name}》をプレイした（コスト${cost}、PP残り${G.pp}）`);
       setMsg(`《${it.name}》をプレイ`,`PP残り${G.pp}`);
     }
+  }catch(err){
+    const snap=playSession?playSession.snap:null;
+    playSession=null;
+    if(snap){G=JSON.parse(snap);const ix=undoStack.lastIndexOf(snap);if(ix>=0)undoStack.splice(ix,1);}
+    pendingReveals=[];
+    G.busy=false;G.choice=null;closeSheet();closeDetail();
+    if(err===PLAY_ABORT){
+      G.msg=`《${it.name}》の使用前に戻りました`;G.sub='タクティクス・PP・盤面は使用前の状態です';
+    }else{
+      console.error(err);
+      G.msg=`《${it.name}》の処理でエラーが発生しました`;G.sub='使用前の状態に戻しました。もう一度お試しください';
+    }
+    renderBattle();return;
   }finally{G.busy=false;}
+  if(!pendingReveals.length) showPlayedBar(it.name);
   await afterAction();
 }
 function battleMenu(){
@@ -2847,7 +2919,12 @@ document.addEventListener('click',async e=>{
     case 'nav': view=el.dataset.v;closeSheet();closeDetail();render();break;
     case 'detail': showDetail(detailHTMLFor(name));break;
     case 'close-detail': closeDetail();break;
-    case 'close-sheet': if(!G||!G.choice)closeSheet();break;
+    case 'close-sheet':
+      /* 実機修正10: 装備先選択中は閉じるで選択を取り消せる */
+      if(G&&G.choice&&G.choice.tacEquip){
+        G.choice=null;tacSel=null;closeSheet();renderBattle();
+      }else if(!G||!G.choice)closeSheet();
+      break;
     case 'new-deck': draft=blankDeck();view='edit';renderEdit();break;
     case 'edit-deck': draft=clone(deckById(el.dataset.id));view='edit';renderEdit();break;
     case 'save-deck':{
@@ -2997,9 +3074,14 @@ document.addEventListener('click',async e=>{
         const c=G.choice.cands.find(c=>c.p===pIdx&&c.idx===i)
           ||(G.choice.altCands||[]).find(c=>c.p===pIdx&&c.idx===i);
         if(c){G.choice.pick(c);break;}
+        /* 実機修正10: 装備できないリーダーは暗く inert（詳細も開かない） */
+        if(G.choice.inertNonCand){toast('このリーダーには装備できません');break;}
       }
       leaderDetail(pIdx,i);break;}
-    case 'tactics-tap': if(!G.choice)openTactics(+el.dataset.p);break;
+    case 'tactics-tap':
+      if(G.choice&&G.choice.tacEquip)openTactics(+el.dataset.p,true);
+      else if(!G.choice)openTactics(+el.dataset.p);
+      break;
     case 'tactics-detail':{
       const pIdx=+el.dataset.p,i=+el.dataset.i,p=G.players[pIdx];
       const items=[];if(p.ticket)items.push({name:'PPチケット',ticket:true});
@@ -3013,10 +3095,23 @@ document.addEventListener('click',async e=>{
         if(mine<=opp)note='条件未達';
       }
       if((it.name==='復活ビーコン'||it.name==='復活ポータル')&&!p.leaders.some(l=>l.down))note='ダウン中のリーダーがいない';
+      const equip=EQUIP_TACTICS.includes(it.name);
+      if(equip&&isTurn&&!aliveIdx(p).some(li=>!p.leaders[li].eq.includes(it.name)))
+        note='装備できるリーダーがいない';
+      /* 実機修正10: 装備先選択中（tacEquip）の再タップ/切替を許可する */
+      const wasArmedSame=!!(G.choice&&G.choice.tacEquip
+        &&G.choice.tacEquip.p===pIdx&&G.choice.tacEquip.itemIdx===i);
+      if(G.choice&&G.choice.tacEquip)G.choice=null;
       const canPlay=isTurn&&!G.busy&&!G.choice&&(it.ticket||(!G.tacticsUsed&&!G.tacticsBanned))&&cost<=G.pp&&!note;
+      if(equip&&canPlay){
+        tacSel=i;
+        /* 同じ装備の再タップは装備先選択の取り消し（詳細は残す） */
+        if(!wasArmedSame)armEquipTactics(pIdx,i);
+        openTactics(pIdx,true);renderBattle();break;
+      }
       /* 実機修正8: 選択中タクティクスの2回目タップでプレイ */
       if(tacSel===i&&canPlay){tacSel=null;await playTactics(pIdx,i);break;}
-      tacSel=i;openTactics(pIdx,true);
+      tacSel=i;openTactics(pIdx,true);renderBattle();
       if(tacSel===i&&!canPlay&&isTurn)toast(note||(cost>G.pp?`PPが足りません（コスト${cost}／PP${G.pp}）`:'今はプレイできません'));
       break;}
     case 'play-tactics': await playTactics(+el.dataset.p,+el.dataset.i);break;
