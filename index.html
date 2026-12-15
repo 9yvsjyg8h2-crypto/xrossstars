@@ -453,6 +453,29 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
 @media (max-height:760px){
   .tile.pick,.tile.fakecard.pickfake{height:82px;flex-basis:66px}
 }
+
+/* --- 実機修正7 (2026-12-15): HP/DMG/装備の収まり・タクティクス横スクロール --- */
+/* 右列を少し細くし、盤面paddingと隙間を詰めてリーダータイルを広げる。
+   テキストはfitStyleでタイル内幅に収まるサイズへ自動調整（app.js）。
+   lbody高さ固定で、文字サイズが変わっても画像・タイルの大きさは変わらない。 */
+.side{padding:3px 6px 4px}
+.sidemain{gap:5px}
+.leaders{gap:5px}
+.rail{flex:0 0 92px}
+.rail2x2 .railbox .rail-label{font-size:8px}
+.leader .lbody{padding:2px 2px 3px;height:60px}
+.leader .nm{font-size:11px}
+.leader .st{font-size:11px;letter-spacing:-.02em}
+.leader .st2{font-size:10px;letter-spacing:-.02em}
+.leader .eq{font-size:10.5px;height:14px;line-height:1.3}
+/* 対戦中のタクティクス選択は横スクロールで候補を見る */
+.tacscroll{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;align-items:stretch}
+.tacitem{flex:0 0 118px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.tacitem .tacthumb{flex:none;width:118px}
+.tacitem .tacmeta{flex:none;min-width:0}
+.tacitem .tacmeta b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tacitem .tacmeta .small{font-size:10.5px;line-height:1.3}
+.tacitem .tacplay{width:100%;padding:7px 4px;margin-top:auto}
 </style>
 </head>
 <body>
@@ -1083,6 +1106,9 @@ function closeDetail(){
   if(!refreshSlot())syncCompact();
 }
 function showSheet(html){
+  /* プレイ中のシート選択でも「戻る（使用前に戻す）」を常に出す */
+  if(playSession&&G&&G.busy&&!html.includes('data-act="play-back"'))
+    html+=`<div class="btnrow"><button class="btn sub" data-act="play-back">戻る（使用前に戻す）</button></div>`;
   sheetState=html;detailOverSheet=false;
   if(refreshSlot())return;
   morphHTML($('#sheet'),`<div class="sheetbox">${html}</div>`);
@@ -1399,20 +1425,41 @@ function snapshot(){undoStack.push(JSON.stringify(G));if(undoStack.length>120)un
 function restoreSnap(s){G=JSON.parse(s);pendingReveals=[];closeSheet();closeDetail();renderBattle();}
 
 /* ---------- 対戦: 描画 ---------- */
+/* 装備の短縮表示（実機修正7: 「サイバネ」4文字が省略なしで収まる形） */
+const EQ_SHORT={'サイバネアーマー':'サイバネ','ターゲットフラッグ':'フラッグ',
+  'フォールダウンシールド':'シールド','盗賊キット':'盗賊','ヒーリングオーブ':'オーブ',
+  'ライトシールド':'ライト','オートタレット':'タレット','メリケンサック':'メリケン',
+  'ボディアーマー':'ボディ'};
+/* リーダータイル内のテキスト幅に収まるフォントサイズを文字幅から計算する。
+   タイル幅=(画面幅-132)/4（左右余白8+盤面padding12+右列92+隙間5+リーダー間隙間15）、
+   テキスト幅はそこから枠線4と左右padding4を引いた値。文字幅は実測より少し大きめに見積もる。 */
+function emWidth(s){let e=0;for(const ch of s){const c=ch.codePointAt(0);
+  if(c<128)e+=/[0-9]/.test(ch)?.58:/[A-Z]/.test(ch)?.78:/[a-z]/.test(ch)?.55:ch===' '?.3:.45;
+  else e+=1;}return e;}
+function fitStyle(text,base){
+  const vw=(typeof window!=='undefined'&&window.innerWidth)||390;
+  const textW=Math.max(40,(vw-132)/4-8);
+  const fs=Math.min(base,textW/Math.max(emWidth(text),1));
+  return ` style="font-size:${Math.max(6,Math.floor(fs*10)/10)}px"`;
+}
 function leaderTileHTML(pIdx,i){
   const p=G.players[pIdx],l=p.leaders[i],d=LEADER_BY_NAME[l.name];
   const cand=G.choice&&G.choice.type==='leader'&&(G.choice.cands.some(c=>c.p===pIdx&&c.idx===i)
     ||(G.choice.highlight||[]).some(c=>c.p===pIdx&&c.idx===i));
   const img=editionImage(d,l.variant,l.awakened);
+  const nmText=(l.awakened?'★':'')+l.name+(isParallelVariant(d,l.variant)?'（P）':'');
+  const stText=l.down?'DOWN':`HP${effHp(l)}/${hpMax(l)}`;
+  const st2Text=`DMG${l.dmg} ATK${atkOf(p,l)}`;
+  const eqText=l.eq.map(n=>EQ_SHORT[n]||n).join('・');
   return `<button class="leader ${l.down?'down':''} ${l.awakened?'awk':''} ${cand?'cand':''}"
     data-act="leader-tap" data-p="${pIdx}" data-i="${i}" data-key="leader-${pIdx}-${i}">
     <div class="bar c-${d.color}"></div>
     ${img?`<img src="${esc(img)}" alt="${esc(l.name)}" loading="lazy" onerror="this.remove()">`:''}
     <div class="lbody">
-    <div class="nm">${esc(l.name)}${isParallelVariant(d,l.variant)?'（P）':''}</div>
-    <div class="st">${l.down?'DOWN ':''}HP${l.down?0:effHp(l)}/${hpMax(l)}</div>
-    <div class="st2">${l.awakened?'覚醒 ':''}DMG${l.dmg} ATK${atkOf(p,l)}</div>
-    <div class="eq">${l.eq.length?'装備: '+l.eq.map(esc).join('、'):'&nbsp;'}</div>
+    <div class="nm"${fitStyle(nmText,11)}>${esc(nmText)}</div>
+    <div class="st"${fitStyle(stText,11)}>${stText}</div>
+    <div class="st2"${fitStyle(st2Text,10)}>${st2Text}</div>
+    <div class="eq"${eqText?fitStyle(eqText,10.5):''} title="${esc(l.eq.join('、'))}">${eqText?esc(eqText):'&nbsp;'}</div>
     </div>
   </button>`;
 }
@@ -1762,7 +1809,7 @@ function effectImplStatus(c){
 
 /* ---------- アタック解決 ---------- */
 function estimateAttackDmg(pIdx,cardName,attackerIdx){
-  const p=G.players[pIdx],c=CARD_BY_NAME[cardName],attacker=p.leaders[attackerIdx];
+  const p=G.players[pIdx],c=CARD_BY_NAME[cardName]||{},attacker=p.leaders[attackerIdx];
   let mod=0;
   if(c.fx==='plus40')mod=40;
   else if(c.fx==='plus10')mod=10;
@@ -1776,10 +1823,13 @@ function estimateAttackDmg(pIdx,cardName,attackerIdx){
   for(const b of p.buffs)if(!(b.cond==='mem3'&&memoriaInArea(p)<3))buff+=b.amt;
   return Math.max(0,atkOf(p,attacker)+mod+buff);
 }
-async function chooseAttackerTarget(pIdx,cardName){
+async function chooseAttackerTarget(pIdx,cardName,label){
+  /* labelは表示用（例: ストームラッシュ 1回目）。ダメージ推定は実カード名で行う。
+     表示名をカード名として引くとCARD_BY_NAMEに無く例外で進行が止まる（実機修正7）。 */
+  const disp=label||cardName;
   const p=G.players[pIdx],opp=G.players[1-pIdx];
   const atkCands=aliveIdx(p).map(idx=>({p:pIdx,idx}));
-  const attacker=await chooseLeader(`《${cardName}》: アタッカーを選択`,atkCands,{cancel:true,force:atkCands.length>1});
+  const attacker=await chooseLeader(`《${disp}》: アタッカーを選択`,atkCands,{cancel:true,force:atkCands.length>1});
   if(!attacker) return null;
   let attackerIdx=attacker.idx;
   let tgtIdx=aliveIdx(opp);
@@ -1792,7 +1842,7 @@ async function chooseAttackerTarget(pIdx,cardName){
     const atkName=p.leaders[attackerIdx].name;
     const dmg=estimateAttackDmg(pIdx,cardName,attackerIdx);
     const target=await chooseLeader(
-      `《${cardName}》:(${atkName}${dmg}DMG アタック先を選択)`,
+      `《${disp}》:(${atkName}${dmg}DMG アタック先を選択)`,
       tgtIdx.map(idx=>({p:1-pIdx,idx})),
       {cancel:true,force:tgtIdx.length>1,highlight:[{p:pIdx,idx:attackerIdx}],
        altCands:aliveIdx(p).map(idx=>({p:pIdx,idx,reselect:true})),
@@ -2091,7 +2141,7 @@ async function playAttackCard(pIdx,cardName,opts={}){
     log(`プレイヤー${pIdx+1}は《${cardName}》をプレイした（3回アタック）`);
     for(let k=0;k<3;k++){
       if(!aliveIdx(G.players[1-pIdx]).length||!aliveIdx(p).length) break;
-      const sel=await chooseAttackerTarget(pIdx,`${cardName} ${k+1}回目`);
+      const sel=await chooseAttackerTarget(pIdx,cardName,`${cardName} ${k+1}回目`);
       if(!sel){log(`《${cardName}》${k+1}回目以降をキャンセルした`);break;}
       await resolveAttack(pIdx,cardName,sel.attackerIdx,sel.targetIdx,{free:true,storm:true});
     }
@@ -2528,7 +2578,15 @@ async function playFromHand(handIdx){
       G.msg=`《${name}》の使用前に戻りました`;G.sub='手札・PP・盤面は使用前の状態です';
       renderBattle();return;
     }
-    throw err;
+    /* 想定外の例外でも案内文だけ残して進行不能にしない: 使用前へ戻して知らせる */
+    console.error(err);
+    const snap2=playSession?playSession.snap:null;
+    playSession=null;
+    if(snap2){G=JSON.parse(snap2);const ix=undoStack.lastIndexOf(snap2);if(ix>=0)undoStack.splice(ix,1);}
+    pendingReveals=[];
+    G.busy=false;G.choice=null;closeSheet();closeDetail();
+    G.msg=`《${name}》の処理でエラーが発生しました`;G.sub='使用前の状態に戻しました。もう一度お試しください';
+    renderBattle();return;
   }finally{G.busy=false;}
   // プレイ完了: 詳細は消す。捲り結果があればそれを表示し、なければ細い戻るバーだけ残す
   if(!pendingReveals.length) showPlayedBar(name);
@@ -2546,10 +2604,10 @@ function openTactics(pIdx){
     <div class="btnrow"><button class="btn sub" data-act="close-sheet">閉じる</button></div>`);
     return;
   }
-  // 最初は枚数のみ。タップで開示（このシートで中身を表示）
+  // 最初は枚数のみ。タップで開示（このシートで中身を表示）。候補は横スクロール（実機修正7）
   showSheet(`<div class="ttl">プレイヤー${pIdx+1}の伏せタクティクス ${items.length}枚（開示中）</div>
     <div class="small">タクティクスデッキ残り${p.tacticsDeck.length}枚</div>
-    ${items.map((it,i)=>{
+    <div class="tacscroll">${items.map((it,i)=>{
       const cost=it.ticket?0:tacticsCost(pIdx,it.name);
       let note='';
       if(it.name==='復活ポータル'){
@@ -2559,14 +2617,14 @@ function openTactics(pIdx){
       if((it.name==='復活ビーコン'||it.name==='復活ポータル')&&!p.leaders.some(l=>l.down)) note='ダウン中のリーダーがいない';
       const canPlay=isTurn&&!G.busy&&!G.choice&&(it.ticket||(!G.tacticsUsed&&!G.tacticsBanned))&&cost<=G.pp&&!note;
       const im=editionImage(CARD_BY_NAME[it.name],null,false);
-      return `<div class="tacrow">
+      return `<div class="tacitem">
         <button class="tacthumb" data-act="tactics-detail" data-i="${i}" data-p="${pIdx}">
           ${im?`<img src="${esc(im)}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">`:''}<span>${esc(it.name)}</span></button>
         <div class="tacmeta"><b>《${esc(it.name)}》</b><span class="small">コスト${cost}${note?'／'+esc(note):''}</span></div>
         <button class="btn ${canPlay?'':'sub'} tacplay" data-act="play-tactics"
           data-p="${pIdx}" data-i="${i}" ${canPlay?'':'disabled'}>プレイ</button>
       </div>`;
-    }).join('')}
+    }).join('')}</div>
     ${isTurn&&G.tacticsBanned?'<div class="small">ラウンド先攻の初ターンはタクティクスをプレイできません（PPチケットは除く前提）。</div>':''}
     ${isTurn&&G.tacticsUsed?'<div class="small">このターンは既にタクティクスをプレイしています（1ターン1枚）。</div>':''}
     <div class="btnrow"><button class="btn sub" data-act="close-sheet">閉じる（伏せに戻る）</button></div>`);
