@@ -1356,6 +1356,7 @@ function renderHome(){
       <div class="small">選択の余地がある所だけ手動で、対象が一意な処理・計算・ダウン/覚醒は自動です。</div>
     </div>
     <h2>マイデッキ（${decks.length}）</h2>
+    <div class="btnrow"><button class="btn" data-act="new-deck">新規デッキ作成</button></div>
     ${decks.map(d=>{const v=validateDeck(d);return `<div class="panel deckrow">
       <div class="grow"><div class="deckname">${esc(d.name)}</div>
       <div class="small">${d.leaders.filter(Boolean).map(esc).join(' / ')||'リーダー未選択'}</div>
@@ -1363,7 +1364,7 @@ function renderHome(){
         ${v.ok?'<span class="ok">構築OK</span>':'<span class="ng">構築NG</span>'}</div></div>
       <button class="btn sub" data-act="edit-deck" data-id="${d.id}">編集</button>
     </div>`;}).join('')||'<div class="panel">デッキがありません。新規作成してください。</div>'}
-    <div class="btnrow"><button class="btn" data-act="new-deck">新規デッキ</button>
+    <div class="btnrow"><button class="btn" data-act="new-deck">新規デッキ作成</button>
       <button class="btn sub" data-act="import-menu">コード取り込み</button></div>
   </div>${navHTML()}`;
 }
