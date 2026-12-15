@@ -564,6 +564,35 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
 .tile.warn{box-shadow:inset 0 0 0 1.5px rgba(255,194,51,.75)}
 .tile .wbadge{position:absolute;left:3px;top:10px;background:#8a6408;color:#fff;border-radius:4px;
   font-size:9px;font-weight:800;padding:0 4px}
+
+/* --- 実機修正12 (2026-12-15): リーダー一覧タップで詳細表示 --- */
+.ldhint{color:var(--mut);margin:2px 0 4px}
+.ldpanel{margin:4px 0 6px;padding:8px 10px;border:1.5px solid var(--cyan-dim);
+  border-radius:11px;background:rgba(10,16,24,.72);
+  max-height:52dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.ldhead{display:flex;gap:10px;align-items:flex-start}
+.ldimg{width:72px;aspect-ratio:63/88;object-fit:contain;flex:none;
+  border:2px solid #000;border-radius:7px;background:#0d131d;
+  box-shadow:inset 0 0 0 1px #2c3644}
+.ldnoimg{display:flex;align-items:center;justify-content:center;
+  color:var(--mut);font-size:11px;font-weight:700}
+.ldmeta{flex:1;min-width:0}
+.ldnm{font-size:16px;font-weight:800;line-height:1.3}
+.ldline{font-size:12px;color:#c7d5e2;font-weight:700;margin-top:2px}
+.ldtxt{white-space:pre-wrap;font-size:12.5px;line-height:1.5;color:#e6edf3;margin-top:2px}
+.ldded{display:flex;gap:8px;align-items:flex-start;margin-top:6px;
+  padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:rgba(16,24,36,.65)}
+.ldded-img{width:40px;aspect-ratio:63/88;object-fit:contain;flex:none;
+  border:1.5px solid #000;border-radius:5px;background:#0d131d}
+.ldded-body{flex:1;min-width:0}
+.ldded-nm{font-size:13px;font-weight:800;line-height:1.3}
+.ldded-meta{font-size:10.5px;color:var(--mut);font-weight:700}
+.ldded-txt{white-space:pre-wrap;font-size:12px;line-height:1.5;color:#dbe7f0;margin-top:2px}
+.ldstatus{margin-top:6px;color:var(--fluor);font-weight:700}
+.ldstatus.ng{color:#ff8f8f}
+.ldpanel .ldbtns{position:sticky;bottom:-8px;margin:8px -2px -2px;padding:6px 2px 2px;
+  background:linear-gradient(180deg,rgba(10,16,24,0),#0a1018 34%)}
+.ldpanel .ldbtns .btn:disabled{opacity:.45}
 </style>
 </head>
 <body>
@@ -1319,6 +1348,8 @@ function renderHome(){
 let poolFilter={q:'',kind:'',color:'',cost:'',ace:false};
 /* 実機修正11: 通常一覧（ノーマル→最後にパラレル全て）⇔パラレル一覧の切替 */
 let poolListMode='normal', leaderListMode='normal', pickerNote='';
+/* 実機修正12: リーダー一覧はタップで詳細表示（即追加しない） */
+let leaderDetailSel=null; // {i,name,variant} 詳細表示中のリーダー
 function sortedCards(names){
   const ko={A:0,M:1,T:2},co={red:0,blue:1,green:2,yellow:3,none:4};
   return [...names].sort((a,b)=>{const x=CARD_BY_NAME[a],y=CARD_BY_NAME[b];
@@ -1508,14 +1539,79 @@ function leaderPickTileHTML(l,i,edition){
   const sel=draft.leaders[i]===l.name
     &&((edition&&draft.leaderVariants[l.name]===edition.key)
        ||(!edition&&!isParallelVariant(l,draft.leaderVariants[l.name])));
-  return `<button class="tile leaderpick ${dup?'dim':''} ${sel?'sel':''}" data-act="set-leader"
+  const showing=leaderDetailSel&&leaderDetailSel.i===i&&leaderDetailSel.name===l.name
+    &&(leaderDetailSel.variant||null)===(edition?edition.key:null);
+  return `<button class="tile leaderpick ${dup?'dim':''} ${sel||showing?'sel':''}" data-act="leader-pick-detail"
     data-name="${esc(l.name)}" data-i="${i}" data-variant="${esc(edition?edition.key:'')}">
     <span class="lpimg">${img?`<img src="${esc(img)}" alt="${esc(l.name)}" loading="lazy" onerror="this.remove()">`:''}</span>
     <span class="lpnm">${esc(l.name)}${edition?'（P）':''}</span>
     <span class="lpmeta">${COLOR_JA[l.color]} HP${l.hpPre}→${l.hpPost}${edition?' '+esc(edition.productCode):''}</span>
   </button>`;
 }
+/* 実機修正12: リーダー詳細（画像左上＋HP/ATK/覚醒時テキスト、
+   その下に専用カードをメモリア→アタック順、その下に追加/閉じる）。
+   詳細表示中も一覧が見え、別リーダーのタップで詳細が切り替わる。 */
+function leaderDetailPanelHTML(i){
+  const sel=leaderDetailSel;
+  if(!sel||sel.i!==i)
+    return '<div class="small ldhint">リーダーをタップすると詳細が表示されます。</div>';
+  const l=LEADER_BY_NAME[sel.name];
+  if(!l) return '';
+  const edition=sel.variant?resolveEdition(l,sel.variant):null;
+  const img=editionImage(l,sel.variant,false);
+  const inSlot=draft.leaders[i]===sel.name;
+  const dupOther=draft.leaders.includes(sel.name)&&!inSlot;
+  const sameVariant=inSlot&&((sel.variant&&draft.leaderVariants[sel.name]===sel.variant)
+    ||(!sel.variant&&!isParallelVariant(l,draft.leaderVariants[sel.name])));
+  const awkText=(edition&&edition.effect)||l.awkText;
+  const kindOrder={M:0,A:1,T:2};
+  const dedicated=[...l.dedicated].sort((a,b)=>{
+    const ca=CARD_BY_NAME[a],cb=CARD_BY_NAME[b];
+    return ((ca?kindOrder[ca.kind]:9)-(cb?kindOrder[cb.kind]:9));
+  });
+  const dedicatedHTML=dedicated.map(dn=>{
+    const c=CARD_BY_NAME[dn];
+    if(!c) return `<div class="ldded"><div class="ldded-body">
+      <div class="ldded-nm">${esc(dn)}</div><div class="small">プール外カード</div></div></div>`;
+    const cimg=editionImage(c,draft.variants[dn],false);
+    const ced=resolveEdition(c,draft.variants[dn]);
+    const text=(ced&&ced.effect)||c.text;
+    return `<div class="ldded">
+      ${cimg?`<img class="ldded-img" src="${esc(cimg)}" alt="${esc(dn)}" loading="lazy" onerror="this.remove()">`:''}
+      <div class="ldded-body">
+        <div class="ldded-nm">${esc(dn)} <span class="ldded-meta">${KIND_JA[c.kind]} ${COLOR_JA[c.color]} コスト${c.cost}${c.ace?' ACE':''}</span></div>
+        <div class="ldded-txt">${esc(text||'（テキスト未確認）')}</div>
+      </div></div>`;
+  }).join('');
+  const status=inSlot?'<div class="small ldstatus">このスロットに設定中です。</div>'
+    :dupOther?'<div class="small ldstatus ng">既にデッキに入っています（同じリーダーは重複できません）。</div>':'';
+  const addLabel=sameVariant?'設定中':inSlot?'この版に変更':'デッキに追加';
+  return `<div class="ldpanel">
+    <div class="ldhead">
+      ${img?`<img class="ldimg" src="${esc(img)}" alt="${esc(l.name)}" onerror="this.remove()">`
+        :'<div class="ldimg ldnoimg">画像なし</div>'}
+      <div class="ldmeta">
+        <div class="ldnm">${esc(l.name)}${edition&&edition.isParallel?'（パラレル）':''}</div>
+        <div class="ldline">${COLOR_JA[l.color]}リーダー${edition?' '+esc(editionLabel(edition))+(edition.productName?'（'+esc(edition.productName)+'）':''):''}</div>
+        <div class="ldline">HP ${l.hpPre}（覚醒後 ${l.hpPost}）／ ATK ${l.atkPre}（覚醒後 ${l.atkPost}）</div>
+        <div class="dlabel">覚醒時効果</div>
+        <div class="ldtxt">${esc(awkText)}</div>
+      </div>
+    </div>
+    <div class="dlabel">専用カード（追加時に各4枚自動追加）</div>
+    ${dedicatedHTML||'<div class="small">専用カードはありません。</div>'}
+    ${status}
+    <div class="btnrow ldbtns">
+      <button class="btn" data-act="set-leader" data-name="${esc(sel.name)}" data-i="${i}"
+        data-variant="${esc(sel.variant||'')}" ${dupOther||sameVariant?'disabled':''}>${addLabel}</button>
+      <button class="btn sub" data-act="leader-detail-close">閉じる</button>
+    </div>
+  </div>`;
+}
 function openLeaderPicker(i){
+  if(leaderDetailSel&&leaderDetailSel.i!==i) leaderDetailSel=null;
+  if(!leaderDetailSel&&draft.leaders[i])
+    leaderDetailSel={i,name:draft.leaders[i],variant:draft.leaderVariants[draft.leaders[i]]||null};
   pickerSheet(`リーダー${i+1}を選択`,q=>{
     const normal=sortedNormalLeaders().filter(l=>matchQuery(l._hay,q));
     const parallel=parallelLeaderTiles().filter(t=>matchQuery(t.leader._hay,q));
@@ -1535,8 +1631,9 @@ function openLeaderPicker(i){
       +(draft.leaders[i]?`<div class="btnrow"><button class="btn sub" data-act="leader-detail" data-name="${esc(draft.leaders[i])}">現在のリーダーの詳細・版選択</button>
       <button class="btn danger" data-act="clear-leader" data-i="${i}">外す</button></div>`:'');
   },()=>`<div class="poolbar-row">${listModeToggleHTML('leader',leaderListMode)}
-    <span class="small">発売弾順・横6枚。選ぶと専用カード各4枚を自動追加</span></div>
-    ${pickerNote?`<div class="small picknote">${esc(pickerNote)}</div>`:''}`);
+    <span class="small">発売弾順・横6枚。タップで詳細、「デッキに追加」で専用カード各4枚を自動追加</span></div>
+    ${pickerNote?`<div class="small picknote">${esc(pickerNote)}</div>`:''}
+    ${leaderDetailPanelHTML(i)}`);
 }
 function openTacticsPicker(i){
   pickerSheet(`タクティクス${i+1}を選択`,q=>{
@@ -3170,7 +3267,11 @@ document.addEventListener('click',async e=>{
         }
       }else toast('コードの形式が分かりません');
       break;}
-    case 'pick-leader': pickerNote='';openLeaderPicker(+el.dataset.i);break;
+    case 'pick-leader': pickerNote='';leaderDetailSel=null;openLeaderPicker(+el.dataset.i);break;
+    case 'leader-pick-detail':
+      leaderDetailSel={i:+el.dataset.i,name,variant:el.dataset.variant||null};
+      renderPickerSheet();break;
+    case 'leader-detail-close': leaderDetailSel=null;renderPickerSheet();break;
     case 'list-mode':{
       if(el.dataset.target==='leader'){leaderListMode=el.dataset.mode;renderPickerSheet();}
       else{poolListMode=el.dataset.mode;refreshEditKeepScroll();}
@@ -3179,6 +3280,7 @@ document.addEventListener('click',async e=>{
       const i=+el.dataset.i;
       if(draft.leaders.includes(name)&&draft.leaders[i]!==name){toast('同じリーダーは重複できません');break;}
       const added=applyLeaderChange(i,name,el.dataset.variant||null);
+      leaderDetailSel=null;
       pickerNote=`「${name}」を設定${added.length?`し、専用カード ${added.map(n=>'《'+n+'》').join('・')} を各4枚追加しました`:''}（現在${deckTotal(draft)}枚）`;
       /* リーダー選択欄から移動せず、空きスロットがあればそのまま次の選択へ */
       const next=draft.leaders.findIndex(n=>!n);
@@ -3188,7 +3290,7 @@ document.addEventListener('click',async e=>{
     case 'clear-leader':{
       const i=+el.dataset.i,old=draft.leaders[i];
       if(old){removeDedicatedOf(old);delete draft.leaderVariants[old];}
-      draft.leaders[i]=null;closeSheet();refreshEditKeepScroll();break;}
+      draft.leaders[i]=null;leaderDetailSel=null;closeSheet();refreshEditKeepScroll();break;}
     case 'leader-detail':
       showDetail(detailHTMLFor(name,variantBtns(name,true)));break;
     case 'pick-tactics': openTacticsPicker(+el.dataset.i);break;
@@ -3417,7 +3519,8 @@ window.__xst={get G(){return G;},get decks(){return decks;},get view(){return vi
   chooseCardsSheet,chooseHand,fitStyle,emWidth,
   setDraft:d=>{draft=d;},get draft(){return draft;},
   setPoolFilter:f=>{poolFilter=f;},poolListHTML,cardLegalReason,cardHardBlockReason,
-  sortedNormalLeaders,parallelLeaderTiles,applyLeaderChange,openLeaderPicker,
+  sortedNormalLeaders,parallelLeaderTiles,applyLeaderChange,openLeaderPicker,leaderDetailPanelHTML,
+  get leaderDetailSel(){return leaderDetailSel;},
   setListMode:(t,m)=>{if(t==='leader')leaderListMode=m;else poolListMode=m;},
   applyOfficialCards,loadOfficialCards,resolveEdition,editionImage,editionLabel,
   fetchOfficialDeck,convertOfficialDeck,importOfficialDeck,mergeOfficialEditions,
