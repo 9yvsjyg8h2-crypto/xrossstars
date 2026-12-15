@@ -352,6 +352,79 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
 .playedbar{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800}
 .playedbar .grow{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .playedbar .btn{padding:5px 9px;font-size:11.5px;flex:none}
+
+/* --- 実機修正5 (2026-12-15): リーダーサイズ固定・チカチカ対策・配置統一 --- */
+/* 盤面は固定行レイアウト。詳細・シートは固定スロット内（flexで余白を吸収）で
+   開閉してもリーダータイルの大きさが変わらない。 */
+.bhead{padding:4px 8px}
+.msgstrip{flex:none;height:38px;display:flex;gap:6px;align-items:center;
+  margin:3px 8px 0;padding:3px 9px;background:linear-gradient(180deg,#101823,#070a0f);
+  border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.msgstrip .texts{flex:1;min-width:0}
+.msgstrip .msg{font-weight:800;font-size:13px;line-height:1.25;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msgstrip .sub{font-size:11px;color:#9fd8ea;line-height:1.25;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msgstrip .toastline{color:#ffd166;font-weight:700}
+.msgstrip .rowbtns{display:flex;gap:5px;flex:none}
+.msgstrip .rowbtns button{background:#0a0f16;color:#fff;border:1.5px solid var(--fluor-dim);
+  border-radius:8px;padding:6px 9px;font-weight:800;font-size:12px;white-space:nowrap}
+.msgstrip .rowbtns button.sub{border-color:var(--line2);color:var(--mut)}
+.msgstrip .rowbtns button:disabled{opacity:.4}
+#slot{flex:1 1 auto;min-height:88px;margin:3px 8px 0;position:relative}
+#slot .detailbox.inflow,#slot .sheetbox.inflow{margin:0;height:100%;max-height:none;
+  overflow-y:auto;box-shadow:none}
+#slot .slotempty{height:100%;border:1px dashed #1c2633;border-radius:13px;color:var(--dim);
+  display:flex;align-items:center;justify-content:center;font-size:11px;text-align:center;padding:4px}
+.side{flex:none;height:176px;margin:3px 4px 0;padding:3px 8px 4px}
+#battle.compact .side{min-height:0}
+.sidehead{height:20px;margin-bottom:2px}
+.sidemain{flex:none;height:150px}
+.leader{height:150px}
+.leader img{flex:1 1 auto;min-height:0}
+#battle.compact .leader img{min-height:0}
+.leader .eq{height:11px}
+.playpanel{flex:none;height:60px;margin:3px 8px 0;padding:3px 7px 4px}
+.playarea{height:38px;min-height:0}
+#battle.compact .playarea{height:38px;min-height:0}
+.playarea .mini img{height:24px}
+#battle.compact .playarea .mini img{height:24px}
+#handwrap{flex:none;padding:4px 8px 5px}
+#handhead{padding:0 2px 2px}
+#hand{min-height:84px;padding:2px}
+#hand .tile{height:84px;flex-basis:64px}
+#handbar{margin-top:3px}
+#handbar button{padding:8px 4px}
+.rail{flex:0 0 52px}
+.railbtn{flex:1;border:1.5px solid var(--cyan-dim);border-radius:8px;background:#101722;
+  color:#c9eefb;font-size:10.5px;font-weight:800;line-height:1.35;padding:2px 1px}
+.railbtn:disabled{opacity:.35;border-color:var(--line);color:var(--dim)}
+.countbtn{background:#101722;border:1px solid var(--line2);border-radius:7px;color:var(--mut);
+  font-size:11px;font-weight:700;padding:2px 7px;white-space:nowrap}
+.countbtn b{color:#fff}
+/* タクティクス候補は手札領域に横向きで並べる（対戦時と同じ配置） */
+#tacrow{display:flex;gap:7px;overflow-x:auto;padding:2px;min-height:84px;align-items:center}
+#tacrow .tile{flex:0 0 118px;height:84px}
+/* 架空カード（捨てない/使わない等） */
+.tile.fakecard{border:2px dashed var(--fluor-dim);background:#101a0d;color:var(--fluor);
+  display:flex;align-items:center;justify-content:center;text-align:center;
+  font-weight:800;font-size:13px;padding:4px}
+#hand .tile.fakecard{flex:0 0 64px}
+.sheetbox .grid4 .tile{height:76px;aspect-ratio:auto}
+.sheetbox .grid3 .tile{height:64px;aspect-ratio:auto}
+.sheetbox .ttl{font-size:14px;margin-bottom:3px}
+/* 短い画面ではリーダーを一段小さく固定し、スロットの最低高さを守る */
+@media (max-height:760px){
+  .side{height:152px}
+  .sidemain,.leader{height:126px}
+  .playpanel{height:52px}
+  .playarea{height:32px}
+  #hand{min-height:72px}
+  #hand .tile{height:72px}
+  #tacrow{min-height:72px}
+  #tacrow .tile{height:72px;flex-basis:104px}
+  .msgstrip{height:34px}
+}
 </style>
 </head>
 <body>
@@ -844,7 +917,7 @@ const parallel=isParallelVariant(obj,variant);
 const meta=isLeader?`${COLOR_JA[l.color]} HP${l.hpPre}→${l.hpPost} ATK${l.atkPre}→${l.atkPost}`
 :`${KIND_JA[c.kind]} ${COLOR_JA[c.color]} コスト${c.cost}${c.ace?' ACE':''}${c.dedicated?' 専用':''}`;
 return `<button class="tile ${c&&c.kind==='T'?'tac ':''}${opts.noBar?'nobar ':''}${opts.cls||''}" data-act="${opts.act||'detail'}" data-name="${esc(name)}"
-${opts.data||''} ${opts.disabled?'disabled':''}>
+${opts.key?`data-key="${esc(opts.key)}"`:''} ${opts.data||''} ${opts.disabled?'disabled':''}>
 ${opts.noBar?'':`<div class="bar c-${color}"></div>`}
 <div class="nm">${esc(name)}</div><div class="meta">${esc(meta)}</div>
 ${img?`<img src="${esc(img)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">`:''}
@@ -884,7 +957,6 @@ const impl=effectImplStatus(c);
 const text=(edition&&edition.effect)||c.text;
 const textOfficial=!!(edition&&edition.effect)||c.textOfficial;
 return `<div class="dhead">${imgHTML}<div class="dmeta"><div class="nm">${esc(c.name)}</div>
-<div class="dlabel">効果テキスト</div>
 <div class="txt">${esc(text||'（テキスト未確認）')}</div>
 </div></div>
 <div class="small dattr">${KIND_JA[c.kind]}${c.subtype?'（'+esc(c.subtype)+'）':''} ${COLOR_JA[c.color]} コスト${c.cost}
@@ -894,35 +966,124 @@ ${editionLine}
 <div class="small">${textOfficial?'公式テキスト':'要約テキスト（sim実装からの要約。公式全文未確認）'}／自動解決: ${impl}</div>
 ${extraBtns}`;
 }
-let detailState=null,sheetState=null,detailSource=null,playAreaView=null,detailHideClose=false;
+let detailState=null,sheetState=null,detailSource=null,playAreaView=null,detailHideClose=false,detailOverSheet=false;
 /* 手札1タッププレイのセッション（戻るで使用前へ）。abortは選択待ちを中断する */
 let playSession=null;const PLAY_ABORT={playAbort:true};
 function registerPlayAbort(rej){if(playSession)playSession.abort=()=>rej(PLAY_ABORT);}
 function syncCompact(){const b=$('#battle');if(b)b.classList.toggle('compact',!!(detailState||sheetState));}
+/* --- DOM再利用描画（チカチカ対策） ---
+   再描画のたびにinnerHTMLで盤面全体を作り替えるとimg要素が作り直され、
+   画像が再読み込み・再描画されて関係ないカードまで点滅する。
+   既存ノードをキーで照合して再利用し、属性とテキストだけ更新する。 */
+function nodeKey(n){
+  if(!n||n.nodeType!==1)return null;
+  const d=n.dataset||{};
+  if(n.id)return '#'+n.id;
+  if(d.key)return 'k:'+d.key;
+  if(n.tagName==='IMG')return 'img:'+(n.getAttribute('src')||'');
+  if(d.act)return ['a',d.act,d.name||'',d.p||'',d.i||'',d.v||'',d.k||''].join('|');
+  return null;
+}
+function syncAttrs(oldN,newN){
+  for(const a of [...oldN.attributes])
+    if(!newN.hasAttribute(a.name))oldN.removeAttribute(a.name);
+  for(const a of [...newN.attributes])
+    if(oldN.getAttribute(a.name)!==a.value)oldN.setAttribute(a.name,a.value);
+}
+function morphNode(oldN,newN){
+  if(oldN.nodeType===3){if(oldN.nodeValue!==newN.nodeValue)oldN.nodeValue=newN.nodeValue;return oldN;}
+  syncAttrs(oldN,newN);
+  morphChildren(oldN,newN);
+  return oldN;
+}
+function morphChildren(oldP,newP){
+  const oldKids=[...oldP.childNodes],newKids=[...newP.childNodes];
+  const used=new Set(),result=[];
+  newKids.forEach((nk,idx)=>{
+    let match=null;const key=nodeKey(nk);
+    if(key)match=oldKids.find(o=>!used.has(o)&&nodeKey(o)===key);
+    if(!match){
+      const cand=oldKids[idx];
+      if(cand&&!used.has(cand)&&cand.nodeType===nk.nodeType
+         &&(nk.nodeType!==1||cand.tagName===nk.tagName))match=cand;
+    }
+    if(match){used.add(match);result.push(morphNode(match,nk));}
+    else result.push(nk);
+  });
+  oldKids.forEach(o=>{if(!used.has(o))o.remove();});
+  result.forEach((n,i)=>{const cur=oldP.childNodes[i];if(cur!==n)oldP.insertBefore(n,cur||null);});
+}
+function morphHTML(el,html){
+  if(!el)return;
+  const t=document.createElement('template');t.innerHTML=html;
+  morphChildren(el,t.content);
+}
+/* 詳細・シートは盤面内の固定スロットに表示する（詳細優先。閉じるとシートに戻る） */
+function slotHTML(){
+  if(detailState&&(detailOverSheet||!sheetState))
+    return `<div class="detailbox inflow">${detailState}${detailCloseBtn()}</div>`;
+  if(sheetState)return `<div class="sheetbox inflow">${sheetState}</div>`;
+  if(detailState)return `<div class="detailbox inflow">${detailState}${detailCloseBtn()}</div>`;
+  return '<div class="slotempty">カードをタップすると詳細がここに表示されます</div>';
+}
+function refreshSlot(){
+  const slot=$('#slot');
+  if(view==='battle'&&slot){morphHTML(slot,slotHTML());syncCompact();return true;}
+  return false;
+}
 function detailCloseBtn(){return detailHideClose?'':`<div class="btnrow"><button class="btn sub" data-act="close-detail">閉じる</button></div>`;}
 function showDetail(html,source=null,opts={}){
-detailState=html;detailSource=source;detailHideClose=!!opts.hideClose;
-const slot=$('#detail-slot');
-if(view==='battle'&&slot){
-  $('#detail').innerHTML='';
-  slot.innerHTML=`<div class="detailbox inflow">${html}${detailCloseBtn()}</div>`;
-  syncCompact();return;
+  detailState=html;detailSource=source;detailHideClose=!!opts.hideClose;
+  if(sheetState)detailOverSheet=true;
+  if(refreshSlot())return;
+  morphHTML($('#detail'),`<div style="position:fixed;inset:0;z-index:49" data-act="close-detail"></div>
+<div class="detailbox">${html}<div class="btnrow"><button class="btn sub" data-act="close-detail">閉じる</button></div></div>`);
 }
-$('#detail').innerHTML=`<div style="position:fixed;inset:0;z-index:49" data-act="close-detail"></div>
-<div class="detailbox">${html}<div class="btnrow"><button class="btn sub" data-act="close-detail">閉じる</button></div></div>`;
+function closeDetail(){
+  detailState=null;detailSource=null;detailHideClose=false;detailOverSheet=false;
+  if(!(G&&G.busy))playSession=null;
+  const d=$('#detail');if(d)d.innerHTML='';
+  if(!refreshSlot())syncCompact();
 }
-function closeDetail(){detailState=null;detailSource=null;detailHideClose=false;if(!(G&&G.busy))playSession=null;$('#detail').innerHTML='';const slot=$('#detail-slot');if(slot)slot.innerHTML='';syncCompact();}
 function showSheet(html){
-sheetState=html;
-const slot=$('#sheet-slot');
-if(view==='battle'&&slot){$('#sheet').innerHTML='';slot.innerHTML=`<div class="sheetbox inflow${html.includes('tacsheet-marker')?' tacsheet':''}">${html}</div>`;syncCompact();return;}
-$('#sheet').innerHTML=`<div class="sheetbox">${html}</div>`;
+  sheetState=html;detailOverSheet=false;
+  if(refreshSlot())return;
+  morphHTML($('#sheet'),`<div class="sheetbox">${html}</div>`);
 }
-function closeSheet(){sheetState=null;$('#sheet').innerHTML='';const slot=$('#sheet-slot');if(slot)slot.innerHTML='';syncCompact();}
+function closeSheet(){
+  sheetState=null;
+  const sh=$('#sheet');if(sh)sh.innerHTML='';
+  if(!refreshSlot())syncCompact();
+}
+/* 山札変化の記録: プレイ中に引いた/トラッシュした/捲れたカードを貯め、
+   そのプレイでラウンド勝利した時に確認画面を出す */
+let deckTrack=false;
+function deckEvent(pIdx,kind,names,source){
+  if(!deckTrack||!G||!names||!names.length)return;
+  G.deckLog=G.deckLog||[];
+  G.deckLog.push({p:pIdx,kind,names:[...names],source:source||''});
+}
+async function showDeckReview(){
+  if(!G||!G.deckLog||!G.deckLog.length)return;
+  const items=G.deckLog;G.deckLog=[];
+  detailState=null;detailSource=null;detailOverSheet=false;
+  const KIND={draw:'引いた',trash:'トラッシュへ',reveal:'めくれた',peek:'見た（残りはトラッシュ）'};
+  log('山札の変化を確認: '+items.map(it=>
+    `プレイヤー${it.p+1} ${KIND[it.kind]||it.kind} ${it.names.map(n=>`《${n}》`).join('、')}`).join(' / '));
+  await new Promise(res=>{
+    showSheet(`<div class="ttl">山札の変化を確認</div>
+      <div class="small">このプレイで山札に起きた変化です。確認してから次へ進みます。</div>
+      ${items.map(it=>`<div class="dlabel">プレイヤー${it.p+1}：${KIND[it.kind]||it.kind}${it.source?'（'+esc(it.source)+'）':''}</div>
+        <div class="revealrow">${it.names.map(revealCardHTML).join('')}</div>`).join('')}
+      <div class="btnrow"><button class="btn" data-act="deck-review-ok">確認した（次へ）</button></div>`);
+    G.choice={type:'deckreview',pick:()=>{G.choice=null;closeSheet();res();}};
+  });
+}
 /* デッキトップを捲る効果: 捲れたカードを結果と一緒に確認できるよう貯めて、解決後に表示する */
 let pendingReveals=[];
-function queueReveal(title,names,result){
+function queueReveal(title,names,result,pIdx){
   pendingReveals.push({title,names:[...names],result:result||''});
+  deckEvent(pIdx===undefined?(G?G.turn:0):pIdx,'reveal',names,title);
 }
 function revealCardHTML(name){
   const c=CARD_BY_NAME[name];
@@ -1203,35 +1364,45 @@ function restoreSnap(s){G=JSON.parse(s);pendingReveals=[];closeSheet();closeDeta
 /* ---------- 対戦: 描画 ---------- */
 function leaderTileHTML(pIdx,i){
   const p=G.players[pIdx],l=p.leaders[i],d=LEADER_BY_NAME[l.name];
-  const cand=G.choice&&G.choice.type==='leader'&&G.choice.cands.some(c=>c.p===pIdx&&c.idx===i);
+  const cand=G.choice&&G.choice.type==='leader'&&(G.choice.cands.some(c=>c.p===pIdx&&c.idx===i)
+    ||(G.choice.highlight||[]).some(c=>c.p===pIdx&&c.idx===i));
   const img=editionImage(d,l.variant,l.awakened);
   return `<button class="leader ${l.down?'down':''} ${l.awakened?'awk':''} ${cand?'cand':''}"
-    data-act="leader-tap" data-p="${pIdx}" data-i="${i}">
+    data-act="leader-tap" data-p="${pIdx}" data-i="${i}" data-key="leader-${pIdx}-${i}">
     <div class="bar c-${d.color}"></div>
     ${img?`<img src="${esc(img)}" alt="${esc(l.name)}" loading="lazy" onerror="this.remove()">`:''}
     <div class="lbody">
     <div class="nm">${esc(l.name)}${isParallelVariant(d,l.variant)?'（P）':''}</div>
     <div class="st">${l.down?'DOWN ':''}HP${l.down?0:effHp(l)}/${hpMax(l)}</div>
     <div class="st2">${l.awakened?'覚醒 ':''}DMG${l.dmg} ATK${atkOf(p,l)}</div>
-    ${l.eq.length?`<div class="eq">装備: ${l.eq.map(esc).join('、')}</div>`:''}
+    <div class="eq">${l.eq.length?'装備: '+l.eq.map(esc).join('、'):'&nbsp;'}</div>
     </div>
   </button>`;
 }
 function sideHTML(pIdx,isTop,opts={}){
   const p=G.players[pIdx], turn=G.turn===pIdx&&G.phase==='main';
   const setCount=p.tacticsSet.length+(p.ticket?1:0);
-  return `<div class="side ${turn?'turn':''} ${opts.hideLeaders?'noleaders':''}">
+  const canUndo=undoStack.length&&!G.busy&&!G.choice;
+  const canBackTurn=turnStartSnap&&!G.busy&&!G.choice;
+  const rail=isTop
+    ? `<div class="rail">
+        <div class="railbox"><span class="rail-label">山札</span><b>${p.deck.length}</b></div>
+        <button class="railbox trash" data-act="trash-tap" data-p="${pIdx}"><span class="rail-label">トラッシュ</span><b>${p.trashUp.length+p.trash.length}</b></button>
+      </div>`
+    : `<div class="rail">
+        <button class="railbtn" data-act="undo" ${canUndo?'':'disabled'}>一手<br>戻る</button>
+        <button class="railbtn" data-act="back-turn-start" ${canBackTurn?'':'disabled'}>ターン開始<br>まで戻る</button>
+      </div>`;
+  return `<div class="side ${turn?'turn':''}">
     <div class="sidehead"><span class="grow">プレイヤー${pIdx+1}「${esc(p.deckName)}」${turn?' <span class="turnmark">●ターン中</span>':''}</span>
       ${isTop?`<button class="tacbtn" data-act="tactics-tap" data-p="${pIdx}">タクティクス伏せ <b>${setCount}</b>枚 <span class="tapnote">タップで確認</span></button>
       <span class="mut">タク山 <b>${p.tacticsDeck.length}</b></span>
-      <span>手札 <b>${p.hand.length}</b>枚</span>`:''}
+      <span>手札 <b>${p.hand.length}</b>枚</span>`
+      :`<button class="countbtn" data-act="trash-tap" data-p="${pIdx}">山札 <b>${p.deck.length}</b>　トラッシュ <b>${p.trashUp.length+p.trash.length}</b></button>`}
       <span class="rounds" title="ラウンド取得">${'●'.repeat(p.roundsWon)}${'○'.repeat(Math.max(0,2-p.roundsWon))}</span></div>
     <div class="sidemain">
       <div class="leaders">${p.leaders.map((_,i)=>leaderTileHTML(pIdx,i)).join('')}</div>
-      <div class="rail">
-        <div class="railbox"><span class="rail-label">山札</span><b>${p.deck.length}</b></div>
-        <button class="railbox trash" data-act="trash-tap" data-p="${pIdx}"><span class="rail-label">トラッシュ</span><b>${p.trashUp.length+p.trash.length}</b></button>
-      </div>
+      ${rail}
     </div>
   </div>`;
 }
@@ -1244,57 +1415,64 @@ function playPanelHTML(){
     <span>${p.playArea.length}</span>
     <button class="playswitch" data-act="play-switch" title="プレイエリア切替">⇄ P${other+1}</button></div>
     <div class="playarea">${p.playArea.map(n=>{const im=editionImage(CARD_BY_NAME[n],p.variants[n],false);
-      return `<button class="mini" data-act="detail" data-name="${esc(n)}">${im?`<img src="${esc(im)}" alt="" loading="lazy" onerror="this.remove()">`:''}<span class="mn">${esc(n)}</span></button>`;}).join('')
+      return `<button class="mini" data-act="detail" data-name="${esc(n)}" data-key="play-${viewIdx}-${esc(n)}-${p.playArea.slice(0,p.playArea.indexOf(n)).filter(x=>x===n).length}">${im?`<img src="${esc(im)}" alt="" loading="lazy" onerror="this.remove()">`:''}<span class="mn">${esc(n)}</span></button>`;}).join('')
       ||'<span class="empty">プレイエリア（空）</span>'}</div></div>`;
 }
 function renderBattle(){
   if(!G) return;
-  const handScroll=$('#hand')?$('#hand').scrollLeft:0;
   const me=G.players[G.turn];
   const choiceBtns=G.choice&&G.choice.buttons?G.choice.buttons:[];
-  const canUndo=undoStack.length&&!G.busy&&!G.choice;
-  const canBackTurn=turnStartSnap&&!G.busy&&!G.choice;
   const canEnd=G.phase==='main'&&!G.choice&&!G.busy;
   const setCount=me.tacticsSet.length+(me.ticket?1:0);
-  $('#app').innerHTML=`<div id="battle" class="${detailState||sheetState?'compact':''}">
-    <div class="bhead">
-      <div class="brow"><button class="hbtn" data-act="battle-menu">≡ 操作</button>
-      <span class="ttl">${officialState.state!=='ok'?`<span class="api-status">${esc(apiStatusText())}</span> `:''}R${G.round} ${G.phase==='set'?'タクティクスセット':G.phase==='over'?'対戦終了':`プレイヤー${G.turn+1}のターン`}「${esc(me.deckName)}」</span></div>
-      <div class="undorow">
-        <button class="hbtn" data-act="undo" ${canUndo?'':'disabled'}>一手戻る</button>
-        <button class="hbtn" data-act="back-turn-start" ${canBackTurn?'':'disabled'}>ターン開始まで戻る</button>
+  const tacSet=G.phase==='set'&&G.choice&&G.choice.type==='tacset';
+  const handChoice=G.choice&&G.choice.type==='hand'&&G.choice.p===G.turn;
+  const bottom=tacSet?`<div id="handwrap">
+      <div id="handhead"><span class="grow">タクティクス候補</span>
+      <span class="mut small">タップで選択・詳細</span></div>
+      <div id="tacrow">${me.tacticsDeck.map((n,i)=>
+        tileHTML(n,{act:'tacset-pick',data:`data-i="${i}"`,key:'tacset-'+n,
+          cls:G.choice.sel===i?'sel':''})).join('')}</div>
+      <div id="handbar">
+        <button data-act="tacset-confirm" ${G.choice.sel===null||G.choice.sel===undefined?'disabled':''}>決定${G.choice.sel!==null&&G.choice.sel!==undefined?'（《'+esc(me.tacticsDeck[G.choice.sel])+'》を伏せてセット）':''}</button>
       </div>
-      ${(G.msg||G.sub||toastMsg||choiceBtns.length)?`<div class="bmsg">
-        ${G.msg?`<div class="msg">${esc(G.msg)}</div>`:''}
-        ${toastMsg?`<div class="sub toastline">${esc(toastMsg)}</div>`:''}
-        ${G.sub?`<div class="sub">${esc(G.sub)}</div>`:''}
-        ${choiceBtns.length?`<div class="rowbtns">${choiceBtns.map((b,i)=>
-          `<button class="${b.sub?'sub':''}" data-act="choice-btn" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>`:''}
-      </div>`:''}
-    </div>
-    <div id="detail-slot">${detailState?`<div class="detailbox inflow">${detailState}${detailCloseBtn()}</div>`:''}</div>
-    ${sideHTML(1-G.turn,true)}
-    <div id="sheet-slot">${sheetState?`<div class="sheetbox inflow${sheetState.includes('tacsheet-marker')?' tacsheet':''}">${sheetState}</div>`:''}</div>
-    ${playPanelHTML()}
-    ${sideHTML(G.turn,false,{hideLeaders:G.phase==='set'})}
-    ${G.phase==='set'?'':`<div id="handwrap"><div id="handhead"><span class="grow">手札</span>
+    </div>`
+  :`<div id="handwrap"><div id="handhead"><span class="grow">手札</span>
       <span class="mut small">タップでプレイ</span><span>${me.hand.length}</span></div>
-      <div id="hand">${me.hand.map((n,i)=>{
+      <div id="hand">${handChoice&&G.choice.fakeLabel
+        ?`<button class="tile fakecard" data-act="fake-pick" data-key="fakecard"><span>${esc(G.choice.fakeLabel)}</span></button>`:''}${me.hand.map((n,i)=>{
         const c=CARD_BY_NAME[n];
         const playable=G.phase==='main'&&!G.busy&&!G.choice&&effectiveCost(G.turn,n)<=G.pp
           &&(c.kind!=='A'||aliveIdx(me).length&&aliveIdx(G.players[1-G.turn]).length);
-        const handCand=G.choice&&G.choice.type==='hand'&&G.choice.p===G.turn;
+        const occ=me.hand.slice(0,i).filter(x=>x===n).length;
         return tileHTML(n,{act:'hand-tap',noBar:true,data:`data-i="${i}"`,variant:me.variants[n],
-          cls:(handCand?(G.choice.selected.has(i)?'sel':'playable'):playable?'playable':'unplayable')});
+          key:'hand-'+n+'-'+occ,
+          cls:(handChoice?(G.choice.selected.has(i)?'sel':'playable'):playable?'playable':'unplayable')});
       }).join('')||'<span class="small">手札なし</span>'}</div>
       <div id="handbar">
         <button data-act="tactics-tap" data-p="${G.turn}" ${!G.choice?'':'disabled'}>タクティクス ▲ ${setCount}枚</button>
         <div class="ppbox">PP<b>${G.pp}/${G.ppMax}</b></div>
         <button data-act="end-turn" ${canEnd?'':'disabled'}>ターンエンド</button>
       </div>
-    </div>`}
-  </div>`;
-  const h=$('#hand'); if(h) h.scrollLeft=handScroll;
+    </div>`;
+  morphHTML($('#app'),`<div id="battle" class="${detailState||sheetState?'compact':''}">
+    <div class="bhead">
+      <div class="brow"><button class="hbtn" data-act="battle-menu">≡ 操作</button>
+      <span class="ttl">${officialState.state!=='ok'?`<span class="api-status">${esc(apiStatusText())}</span> `:''}R${G.round} ${G.phase==='set'?'タクティクスセット':G.phase==='over'?'対戦終了':`プレイヤー${G.turn+1}のターン`}「${esc(me.deckName)}」</span></div>
+    </div>
+    <div class="msgstrip">
+      <div class="texts">
+        <div class="msg">${esc(G.msg||'')}</div>
+        <div class="sub">${toastMsg?`<span class="toastline">${esc(toastMsg)}</span>`:esc(G.sub||'')}</div>
+      </div>
+      ${choiceBtns.length?`<div class="rowbtns">${choiceBtns.map((b,i)=>
+        `<button class="${b.sub?'sub':''}" data-act="choice-btn" data-i="${i}" ${b.disabled?'disabled':''}>${esc(b.label)}</button>`).join('')}</div>`:''}
+    </div>
+    <div id="slot">${slotHTML()}</div>
+    ${sideHTML(1-G.turn,true)}
+    ${playPanelHTML()}
+    ${sideHTML(G.turn,false)}
+    ${bottom}
+  </div>`);
 }
 function effectiveCost(pIdx,name){
   const c=CARD_BY_NAME[name],p=G.players[pIdx];
@@ -1323,7 +1501,7 @@ function chooseLeader(title,cands,opts={}){
     if(opts.optional) buttons.push({label:opts.optionalLabel||'選ばない',fn:()=>finish(null),sub:true});
     if(opts.cancel) buttons.push({label:'キャンセル',fn:()=>finish(undefined),sub:true});
     function finish(v){G.choice=null;renderBattle();res(v);}
-    G.choice={type:'leader',cands,buttons,pick:c=>finish(c)};
+    G.choice={type:'leader',cands,buttons,highlight:opts.highlight||[],pick:c=>finish(c)};
     setMsg(title,opts.sub||'光っているリーダーをタップしてください');
   });
 }
@@ -1343,21 +1521,22 @@ function chooseCardsSheet(title,cards,opts={}){
     const selected=new Set();
     function draw(){
       const allTac=cards.length&&cards.every(c=>CARD_BY_NAME[c.name]&&CARD_BY_NAME[c.name].kind==='T');
-      showSheet(`${opts.tacSheet?'<span class="tacsheet-marker" hidden></span>':''}<div class="ttl">${esc(title)}</div>
+      showSheet(`<div class="ttl">${esc(title)}</div>
         ${opts.headerHTML||''}
         ${opts.sub?`<div class="small">${esc(opts.sub)}</div>`:''}
-        <div class="${allTac?'grid3':'grid4'}" style="margin:6px 0">${cards.map((c,i)=>
-          tileHTML(c.name,{act:'sheet-card',data:`data-i="${i}"`,
+        <div class="${allTac?'grid3':'grid4'}" style="margin:6px 0">${opts.optionalLabel
+          ?`<button class="tile fakecard" data-act="sheet-none" data-key="fakecard"><span>${esc(opts.optionalLabel)}</span></button>`:''}${cards.map((c,i)=>
+          tileHTML(c.name,{act:'sheet-card',data:`data-i="${i}"`,key:'sheet-'+c.name+'-'+i,
             cls:(c.dim?'dim ':'')+(selected.has(i)?'sel':'')})).join('')}</div>
         <div class="small">${cards.map((c,i)=>c.note?`${esc(c.name)}: ${esc(c.note)}`:'').filter(Boolean).join(' / ')}</div>
         <div class="btnrow sheet-decide">
-          ${opts.optionalLabel?`<button class="btn sub" data-act="sheet-none">${esc(opts.optionalLabel)}</button>`:''}
           <button class="btn" data-act="sheet-confirm" ${selected.size>=min&&selected.size<=max?'':'disabled'}>
             決定（${selected.size}/${max}）</button>
         </div>`);
     }
     G.choice={type:'sheet',pick:i=>{
-        if(cards[i].dim){showDetail(detailHTMLFor(cards[i].name));return;}
+        showDetail(detailHTMLFor(cards[i].name));
+        if(cards[i].dim){renderBattle();return;}
         if(max===1){selected.clear();selected.add(i);}
         else if(selected.has(i))selected.delete(i);
         else if(selected.size<max)selected.add(i);
@@ -1371,25 +1550,37 @@ function chooseCardsSheet(title,cards,opts={}){
 function chooseHand(pIdx,title,count,opts={}){
   const p=G.players[pIdx];
   const n=Math.min(count,p.hand.length);
-  if(n<=0){log(`${title}: 手札がないため不発`);return Promise.resolve([]);}
+  if(n<=0&&!opts.fakeLabel){log(`${title}: 手札がないため不発`);return Promise.resolve([]);}
   if(pIdx!==G.turn||opts.sheet){
     return chooseCardsSheet(title,p.hand.map((name,idx)=>({name,idx})),
-      {min:opts.optional?0:n,max:n,optionalLabel:opts.optional?'選ばない':null,sub:opts.sub})
+      {min:opts.optional||opts.fakeLabel?0:n,max:n,
+       optionalLabel:opts.fakeLabel||(opts.optional?'選ばない':null),sub:opts.sub})
       .then(v=>v.map(c=>c.idx));
   }
   return new Promise((res,rej)=>{registerPlayAbort(rej);
     const selected=new Set();
+    const costTotal=()=>[...selected].reduce((a,i)=>a+CARD_BY_NAME[p.hand[i]].cost,0);
+    function valid(){
+      if(opts.minCost)return costTotal()>=opts.minCost;
+      return opts.optional||opts.upTo||selected.size===n;
+    }
     function buttons(){
-      const b=[{label:`決定（${selected.size}/${n}）`,fn:finish}];
-      if(opts.optional) b.push({label:'選ばない',fn:()=>{selected.clear();finish();},sub:true});
+      const label=opts.minCost?`決定（合計コスト${costTotal()}）`:`決定（${selected.size}/${n}）`;
+      const b=[{label,fn:finish,disabled:!valid()}];
+      if(opts.optional&&!opts.fakeLabel)
+        b.push({label:'選ばない',fn:()=>{selected.clear();finish();},sub:true});
       if(opts.cancel) b.push({label:'キャンセル',fn:()=>{G.choice=null;renderBattle();res(undefined);},sub:true});
       return b;
     }
     function finish(){
-      if(selected.size<(opts.optional?0:n)&&!opts.upTo){toast(`${n}枚選んでください`);return;}
+      if(!valid()){
+        toast(opts.minCost?`合計コスト${costTotal()}では足りません（${opts.minCost}以上必要）`:`${n}枚選んでください`);
+        return;
+      }
       const v=[...selected];G.choice=null;renderBattle();res(v);
     }
-    G.choice={type:'hand',p:pIdx,selected,buttons:buttons(),
+    G.choice={type:'hand',p:pIdx,selected,buttons:buttons(),fakeLabel:opts.fakeLabel||null,
+      fake:()=>{selected.clear();G.choice=null;renderBattle();res([]);},
       pick:i=>{selected.has(i)?selected.delete(i):(selected.size<n&&selected.add(i));
         G.choice.buttons=buttons();renderBattle();}};
     setMsg(title,opts.sub||'手札から選んで決定してください');
@@ -1402,13 +1593,14 @@ async function discardFromHand(pIdx,count,reason,opts={}){
   const names=idxs.sort((a,b)=>b-a).map(i=>p.hand.splice(i,1)[0]);
   p.trash.push(...names);
   log(`プレイヤー${pIdx+1}は${reason}で${names.map(n=>`《${n}》`).join('、')}を捨てた`);
+  deckEvent(pIdx,'trash',names,reason);
   renderBattle();
   return names;
 }
 
 /* ---------- 基本処理 ---------- */
 function drawCards(pIdx,n,reason){
-  const p=G.players[pIdx];let drawn=0;
+  const p=G.players[pIdx];let drawn=0;const drawnNames=[];
   for(let k=0;k<n;k++){
     if(G.winner!==null&&G.winner!==undefined) break;
     if(!p.deck.length){
@@ -1418,13 +1610,17 @@ function drawCards(pIdx,n,reason){
       }
       const pen=p.tacticsDeck.splice(Math.floor(Math.random()*p.tacticsDeck.length),1)[0];
       p.trashUp.push(pen);
+      deckEvent(pIdx,'trash',[pen],'デッキリフレッシュの代償');
       p.deck=shuffle(p.trash);p.trash=[];
       log(`プレイヤー${pIdx+1}はデッキをリフレッシュした（代償: タクティクスデッキから《${pen}》を表向きトラッシュ）`);
       if(!p.deck.length){log(`プレイヤー${pIdx+1}は引くカードがない`);break;}
     }
-    p.hand.push(p.deck.pop());drawn++;
+    const nm=p.deck.pop();p.hand.push(nm);drawnNames.push(nm);drawn++;
   }
-  if(drawn) log(`プレイヤー${pIdx+1}は${reason||''}カードを${drawn}枚引いた`);
+  if(drawn){
+    log(`プレイヤー${pIdx+1}は${reason||''}カードを${drawn}枚引いた`);
+    deckEvent(pIdx,'draw',drawnNames,reason||'ドロー');
+  }
   return drawn;
 }
 function dealDamage(pIdx,idx,amt,opts={}){
@@ -1503,6 +1699,8 @@ async function peekChoice(pIdx,n,title,filter,opts={}){
   for(const nm of pickedNames) rest.splice(rest.indexOf(nm),1);
   p.trash.push(...rest);
   if(rest.length) log(`残りの${rest.length}枚をトラッシュに置いた`);
+  deckEvent(pIdx,'peek',seen,title);
+  if(rest.length) deckEvent(pIdx,'trash',rest,title);
   return {picked:pickedNames,seen};
 }
 function addBuff(pIdx,amt,src,opts={}){
@@ -1523,6 +1721,21 @@ function effectImplStatus(c){
 }
 
 /* ---------- アタック解決 ---------- */
+function estimateAttackDmg(pIdx,cardName,attackerIdx){
+  const p=G.players[pIdx],c=CARD_BY_NAME[cardName],attacker=p.leaders[attackerIdx];
+  let mod=0;
+  if(c.fx==='plus40')mod=40;
+  else if(c.fx==='plus10')mod=10;
+  else if(c.fx==='worldclass')mod=-20;
+  else if(c.fx==='daredevil')mod=-10;
+  else if(c.fx==='awak10')mod=attacker.awakened?10:0;
+  else if(c.fx==='dualhazard')mod=(attacker.dmg>0?40:0)+(effHp(attacker)===10?40:0);
+  else if(c.fx==='annihilation')
+    mod=new Set(p.leaders.map(l=>LEADER_BY_NAME[l.name].color)).size===4?30:0;
+  let buff=0;
+  for(const b of p.buffs)if(!(b.cond==='mem3'&&memoriaInArea(p)<3))buff+=b.amt;
+  return Math.max(0,atkOf(p,attacker)+mod+buff);
+}
 async function chooseAttackerTarget(pIdx,cardName){
   const p=G.players[pIdx],opp=G.players[1-pIdx];
   const atkCands=aliveIdx(p).map(idx=>({p:pIdx,idx}));
@@ -1531,8 +1744,13 @@ async function chooseAttackerTarget(pIdx,cardName){
   let tgtIdx=aliveIdx(opp);
   const flagIdx=opp.leaders.findIndex(l=>!l.down&&l.eq.includes('ターゲットフラッグ'));
   if(flagIdx>=0) tgtIdx=[flagIdx];
-  const target=await chooseLeader(`《${cardName}》: アタック対象を選択${flagIdx>=0?'（ターゲットフラッグ強制）':''}`,
-    tgtIdx.map(idx=>({p:1-pIdx,idx})),{cancel:true,force:tgtIdx.length>1});
+  const atkName=p.leaders[attacker.idx].name;
+  const dmg=estimateAttackDmg(pIdx,cardName,attacker.idx);
+  const target=await chooseLeader(
+    `《${cardName}》:(${atkName}${dmg}DMG アタック先を選択)`,
+    tgtIdx.map(idx=>({p:1-pIdx,idx})),
+    {cancel:true,force:tgtIdx.length>1,highlight:[attacker],
+     sub:flagIdx>=0?'ターゲットフラッグのため対象が固定されています':'光っているリーダーをタップしてください'});
   if(!target) return null;
   return {attackerIdx:attacker.idx,targetIdx:target.idx};
 }
@@ -1558,35 +1776,47 @@ async function resolveAttack(pIdx,cardName,attackerIdx,targetIdx,opts={}){
     mod=new Set(p.leaders.map(l=>LEADER_BY_NAME[l.name].color)).size===4?30:0;
     parts.push(`4色条件+${mod}`);
   }
-  else if(fx==='daikokubashira'||fx==='raging'){
+  else if(fx==='daikokubashira'){
     if(p.hand.length){
-      const use=await chooseOption(`《${cardName}》: 手札を1枚捨ててダメージ+${fx==='raging'?30:20}しますか？`,
-        [{label:'捨てて+'+(fx==='raging'?30:20),value:true},{label:'捨てない',value:false,sub:true}]);
+      const idxs=await chooseHand(pIdx,`《${cardName}》: 捨てる手札を1枚選択（ダメージ+20）`,1,
+        {optional:true,upTo:true,fakeLabel:'捨てない',
+         sub:'捨てない場合は左の「捨てない」カード'});
+      if(idxs&&idxs.length){
+        const nm=p.hand.splice(idxs[0],1)[0];p.trash.push(nm);
+        log(`プレイヤー${pIdx+1}は《${cardName}》で手札《${nm}》を捨てた`);
+        deckEvent(pIdx,'trash',[nm],`《${cardName}》の効果`);
+        mod=20;parts.push('カード効果+20');
+      }else log(`《${cardName}》: 手札を捨てなかった`);
+    }
+  }
+  else if(fx==='raging'){
+    if(p.hand.length){
+      const use=await chooseOption(`《${cardName}》: 手札を1枚ランダムに捨ててダメージ+30しますか？`,
+        [{label:'捨てて+30',value:true},{label:'捨てない',value:false,sub:true}]);
       if(use){
-        if(fx==='raging'){
-          const i=Math.floor(Math.random()*p.hand.length);
-          const nm=p.hand.splice(i,1)[0];p.trash.push(nm);
-          log(`プレイヤー${pIdx+1}は《${cardName}》で手札《${nm}》をランダムに捨てた`);
-        }else await discardFromHand(pIdx,1,`《${cardName}》の効果`);
-        mod=fx==='raging'?30:20;parts.push(`カード効果+${mod}`);
+        const i=Math.floor(Math.random()*p.hand.length);
+        const nm=p.hand.splice(i,1)[0];p.trash.push(nm);
+        log(`プレイヤー${pIdx+1}は《${cardName}》で手札《${nm}》をランダムに捨てた`);
+        deckEvent(pIdx,'trash',[nm],`《${cardName}》の効果`);
+        mod=30;parts.push('カード効果+30');
       }
     }
   }
   else if(fx==='selfcast'){
     const zeroIdx=p.hand.map((n,i)=>CARD_BY_NAME[n].cost===0?i:-1).filter(i=>i>=0);
     if(zeroIdx.length){
-      const use=await chooseOption(`《${cardName}》: 手札のコスト0を1枚捨てて1枚引き、ダメージ+20しますか？`,
-        [{label:'捨てる',value:true},{label:'捨てない',value:false,sub:true}]);
-      if(use){
-        const cards=zeroIdx.map(idx=>({name:p.hand[idx],idx}));
-        const picked=await chooseCardsSheet('捨てるコスト0カードを選択',cards,{min:1,max:1});
-        if(picked.length){
-          const nm=p.hand.splice(picked[0].idx,1)[0];p.trash.push(nm);
-          log(`プレイヤー${pIdx+1}は《${cardName}》で《${nm}》を捨てた`);
-          drawCards(pIdx,1,'《'+cardName+'》の効果で');
-          mod=20;parts.push('カード効果+20');
-        }
-      }
+      const cards=zeroIdx.map(idx=>({name:p.hand[idx],idx}));
+      const picked=await chooseCardsSheet(
+        `《${cardName}》: 捨てるコスト0カードを選択（1枚引き、ダメージ+20）`,cards,
+        {min:0,max:1,optionalLabel:'捨てない',
+         sub:'捨てない場合は左の「捨てない」カード'});
+      if(picked.length){
+        const nm=p.hand.splice(picked[0].idx,1)[0];p.trash.push(nm);
+        log(`プレイヤー${pIdx+1}は《${cardName}》で手札《${nm}》を捨てた`);
+        deckEvent(pIdx,'trash',[nm],`《${cardName}》の効果`);
+        drawCards(pIdx,1,'《'+cardName+'》の効果で');
+        mod=20;parts.push('カード効果+20');
+      }else log(`《${cardName}》: 手札を捨てなかった`);
     }
   }
   else if(fx==='tenimuhou'||fx==='flick'){
@@ -1595,20 +1825,23 @@ async function resolveAttack(pIdx,cardName,attackerIdx,targetIdx,opts={}){
       const hit=fx==='tenimuhou'?CARD_BY_NAME[top].kind==='M':CARD_BY_NAME[top].kind==='A';
       log(`対戦相手のデッキ上《${top}》を公開しトラッシュ（${hit?'+20':'不発'}）`);
       queueReveal(`《${cardName}》で捲れたカード（相手デッキ上）`,[top],
-        `${KIND_JA[CARD_BY_NAME[top].kind]}のため${hit?'ダメージ+20':'不発（+0）'}。トラッシュに置きました。`);
+        `${KIND_JA[CARD_BY_NAME[top].kind]}のため${hit?'ダメージ+20':'不発（+0）'}。トラッシュに置きました。`,oppIdx);
+      deckEvent(oppIdx,'trash',[top],`《${cardName}》の効果`);
       mod=hit?20:0;parts.push(`公開判定+${mod}`);
     }
   }
   else if(fx==='overdrive'){
     if(p.hand.length){
       const idxs=await chooseHand(pIdx,'《オーバードライブ》: 捨てる手札を最大2枚選択',Math.min(2,p.hand.length),
-        {optional:true,upTo:true,sub:'アタック1枚につき+30、メモリア1枚につき2枚ドロー。選ばなければ0枚でアタック'});
+        {optional:true,upTo:true,fakeLabel:'捨てない',
+         sub:'アタック1枚につき+30、メモリア1枚につき2枚ドロー。捨てない場合は左の「捨てない」カード'});
       if(idxs&&idxs.length){
         const names=idxs.sort((a,b)=>b-a).map(i=>p.hand.splice(i,1)[0]);
         p.trash.push(...names);
         let draws=0;
         for(const nm of names){if(CARD_BY_NAME[nm].kind==='A')mod+=30;else draws+=2;}
         log(`《オーバードライブ》で${names.map(n=>`《${n}》`).join('、')}を捨てた（+${mod}${draws?`、${draws}枚ドロー`:''}）`);
+        deckEvent(pIdx,'trash',names,'《オーバードライブ》の効果');
         if(draws)drawCards(pIdx,draws,'《オーバードライブ》の効果で');
         parts.push(`オーバードライブ+${mod}`);
       }
@@ -1783,22 +2016,15 @@ async function afterAttackFx(pIdx,cardName,fx,attackerIdx,targetIdx,ctx){
     case 'predator':{
       const fodderCost=p.hand.reduce((a,n)=>a+CARD_BY_NAME[n].cost,0);
       if(fodderCost<2){log('《頂点捕食者》アタック後: 捨てる合計コスト2に届かないため不発');break;}
-      const use=await chooseOption('《頂点捕食者》: 手札を合計コスト2以上捨てて、上4枚からコスト2以下のアタックを無料プレイしますか？',
-        [{label:'使う',value:true},{label:'使わない',value:false,sub:true}]);
-      if(!use){log('《頂点捕食者》アタック後: 使わなかった');break;}
-      // 餌選択（合計コスト2以上になるまで）
-      let chosen=[];
-      while(true){
-        const cards=p.hand.map((name,idx)=>({name,idx,note:'コスト'+CARD_BY_NAME[name].cost}));
-        const picked=await chooseCardsSheet('捨てる手札を選択（合計コスト2以上）',cards,
-          {min:1,max:p.hand.length,sub:'合計コストが2以上になる組み合わせで決定してください'});
-        const tot=picked.reduce((a,c)=>a+CARD_BY_NAME[c.name].cost,0);
-        if(tot>=2){chosen=picked;break;}
-        toast(`合計コスト${tot}では足りません（2以上必要）`);
-      }
-      const names=chosen.map(c=>c.idx).sort((a,b)=>b-a).map(i=>p.hand.splice(i,1)[0]);
+      const idxs=await chooseHand(pIdx,'《頂点捕食者》: 捨てる手札を選択（合計コスト2以上）',
+        p.hand.length,
+        {optional:true,upTo:true,minCost:2,fakeLabel:'使わない',
+         sub:'使わない場合は左の「使わない」カード。合計コスト2以上で決定できます'});
+      if(!idxs||!idxs.length){log('《頂点捕食者》アタック後: 使わなかった');break;}
+      const names=idxs.sort((a,b)=>b-a).map(i=>p.hand.splice(i,1)[0]);
       p.trash.push(...names);
       log(`《頂点捕食者》で${names.map(n=>`《${n}》`).join('、')}を捨てた`);
+      deckEvent(pIdx,'trash',names,'《頂点捕食者》の効果');
       const {picked}=await peekChoice(pIdx,4,'《頂点捕食者》: コスト2以下のアタックを無料プレイ',
         n=>CARD_BY_NAME[n].kind==='A'&&CARD_BY_NAME[n].cost<=2&&n!=='頂点捕食者',
         {optionalLabel:'プレイしない'});
@@ -2042,7 +2268,7 @@ async function startMatch(deckA,deckB,firstIdx,opts={}){
   G={players:[makePlayer(deckA,opts.stacked),makePlayer(deckB,opts.stacked)],
      decks:[clone(deckA),clone(deckB)],first:firstIdx,round:1,roundFirst:firstIdx,
      turn:firstIdx,phase:'set',pp:0,ppMax:3,tacticsUsed:false,tacticsBanned:false,
-     history:[],msg:'',sub:'',winner:null,reason:'',busy:false,choice:null,
+     history:[],msg:'',sub:'',winner:null,reason:'',busy:false,choice:null,deckLog:[],
      startedAt:new Date().toISOString(),recorded:false,turnNo:0};
   undoStack=[];view='battle';playAreaView=null;detailSource=null;
   log(`対戦開始: プレイヤー1「${deckA.name}」対 プレイヤー2「${deckB.name}」。先攻はプレイヤー${firstIdx+1}`);
@@ -2057,16 +2283,24 @@ async function setupRound(){
   for(const pIdx of [G.roundFirst,1-G.roundFirst]){
     const p=G.players[pIdx];
     if(!p.tacticsDeck.length){log(`プレイヤー${pIdx+1}はタクティクスデッキが空のためセットなし`);continue;}
-    G.turn=pIdx;playAreaView=null;renderBattle();
-    const cards=p.tacticsDeck.map((name,idx)=>({name,idx}));
-    const orderLabel=pIdx===G.roundFirst?'先攻':'後攻';
-    const headerHTML=`<div class="sel-info">R${G.round}　プレイヤー${pIdx+1}は<b>${orderLabel}</b>（先攻：プレイヤー${G.roundFirst+1}／後攻：プレイヤー${2-G.roundFirst}）「${esc(p.deckName)}」</div>
-      <div class="sel-leaders">${p.leaders.map(l=>{const d=LEADER_BY_NAME[l.name];const im=editionImage(d,l.variant,l.awakened);
-        return `<div class="sel-leader"><div class="bar c-${d.color}"></div>${im?`<img src="${esc(im)}" alt="" loading="lazy" onerror="this.remove()">`:''}<div class="nm">${esc(l.name)}</div><div class="st">HP${l.down?0:effHp(l)}/${hpMax(l)} ATK${atkOf(p,l)}</div></div>`;}).join('')}</div>`;
-    const picked=await chooseCardsSheet(
-      `プレイヤー${pIdx+1}: タクティクスを1枚選んで伏せてセット（R${G.round}）`,cards,
-      {min:1,max:1,tacSheet:true,headerHTML,sub:'伏せた後は枚数だけ表示され、タップで開示できます'});
-    const name=picked[0].name;
+    G.turn=pIdx;playAreaView=null;
+    const pickedName=await new Promise((res,rej)=>{
+      G.choice={type:'tacset',p:pIdx,sel:null,
+        pick:i=>{
+          G.choice.sel=(G.choice.sel===i?null:i);
+          showDetail(detailHTMLFor(p.tacticsDeck[i]));
+          renderBattle();
+        },
+        confirm:()=>{
+          if(G.choice.sel===null||G.choice.sel===undefined)return;
+          const nm=p.tacticsDeck[G.choice.sel];
+          G.choice=null;closeDetail();res(nm);
+        }};
+      G.msg=`プレイヤー${pIdx+1}: タクティクスを選択`;
+      G.sub='タップで選択・詳細表示、決定で伏せてセット';
+      renderBattle();
+    });
+    const name=pickedName;
     p.tacticsDeck.splice(p.tacticsDeck.indexOf(name),1);
     p.tacticsSet.push(name);
     log(`プレイヤー${pIdx+1}はタクティクスを1枚セットした（伏せ合計${p.tacticsSet.length+(p.ticket?1:0)}枚）`);
@@ -2124,6 +2358,7 @@ async function endTurn(){
 async function checkRoundEnd(){
   const down0=!aliveIdx(G.players[0]).length,down1=!aliveIdx(G.players[1]).length;
   if(!down0&&!down1) return false;
+  await showDeckReview();
   const winner=down1?0:1,loser=1-winner;
   G.players[winner].roundsWon++;
   log(`ラウンド${G.round}終了: プレイヤー${winner+1}がラウンドを取得（${G.players[0].roundsWon}-${G.players[1].roundsWon}）`);
@@ -2149,15 +2384,19 @@ async function checkRoundEnd(){
 async function afterAction(){
   flushReveals();
   renderBattle();
+  const decided=G.winner!==null||!aliveIdx(G.players[0]).length||!aliveIdx(G.players[1]).length;
+  if(!decided){deckTrack=false;if(G)G.deckLog=[];}
   if(G.winner!==null){await finishMatch();return;}
   // 全ダウンはターン終了を待たずラウンド終了（余りPPドローなし）
   if(!aliveIdx(G.players[0]).length||!aliveIdx(G.players[1]).length){
     cleanupPlayArea(G.turn);
     await checkRoundEnd();
   }
+  deckTrack=false;
 }
 async function finishMatch(){
   if(G.phase==='over') return;
+  await showDeckReview();
   G.phase='over';
   log(`対戦終了: ${G.reason}`);
   setMsg(`プレイヤー${G.winner+1}の勝利`,G.reason);
@@ -2205,7 +2444,7 @@ async function playFromHand(handIdx){
   if(cost>G.pp){toast(`PPが足りません（コスト${cost}／PP${G.pp}）`);return;}
   if(c.kind==='A'&&(!aliveIdx(p).length||!aliveIdx(G.players[1-pIdx]).length)){
     toast('アタックできるリーダーがいません');return;}
-  snapshot();G.busy=true;
+  snapshot();G.busy=true;G.deckLog=[];deckTrack=true;
   playSession={snap:undoStack[undoStack.length-1],abort:null,name};
   showDetail(detailHTMLFor(name,`<div class="btnrow">
     <button class="btn sub" data-act="play-back">戻る（使用前に戻す）</button></div>
@@ -2289,7 +2528,7 @@ async function playTactics(pIdx,itemIdx){
   if(p.ticket) items.push({name:'PPチケット',ticket:true});
   p.tacticsSet.forEach(name=>items.push({name}));
   const it=items[itemIdx];if(!it) return;
-  snapshot();G.busy=true;closeSheet();
+  snapshot();G.busy=true;G.deckLog=[];deckTrack=true;closeSheet();
   try{
     if(it.ticket){
       p.ticket=false;p.trashUp.push('PPチケット');G.pp+=1;
@@ -2596,6 +2835,10 @@ document.addEventListener('click',async e=>{
     case 'choice-btn': if(G.choice&&G.choice.buttons)G.choice.buttons[+el.dataset.i].fn();break;
     case 'opt-pick': if(G.choice&&G.choice.type==='option')G.choice.pick(+el.dataset.i);break;
     case 'sheet-card': if(G.choice&&G.choice.type==='sheet')G.choice.pick(+el.dataset.i);break;
+    case 'tacset-pick': if(G.choice&&G.choice.type==='tacset')G.choice.pick(+el.dataset.i);break;
+    case 'tacset-confirm': if(G.choice&&G.choice.type==='tacset')G.choice.confirm();break;
+    case 'fake-pick': if(G.choice&&G.choice.type==='hand'&&G.choice.fake)G.choice.fake();break;
+    case 'deck-review-ok': if(G.choice&&G.choice.type==='deckreview')G.choice.pick();break;
     case 'sheet-confirm': if(G.choice&&G.choice.type==='sheet')G.choice.confirm();break;
     case 'sheet-none': if(G.choice&&G.choice.type==='sheet')G.choice.none();break;
     case 'alloc-plus': if(G.choice&&G.choice.type==='alloc')G.choice.plus(+el.dataset.i);break;
