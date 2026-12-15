@@ -677,6 +677,47 @@ button{touch-action:manipulation}
 .tile,.leader,.mini,.tacthumb,.dlcard,.ldpat-facebtn{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .tile img,.leader img,.mini img,.tacthumb img,.dlcard img{-webkit-touch-callout:none;pointer-events:none}
 .detailimg,.ldimg{-webkit-touch-callout:none}
+
+/* --- 実機修正25 (2026-12-15): 2タップ確定・山札変化確認・プレイエリア --- */
+/* 選択中リーダーは選択中カードと同じ強さで光らせる（候補の弱い光と区別） */
+.leader.sel{outline:2px solid var(--fluor);outline-offset:-1px;
+  box-shadow:0 0 7px rgba(169,214,60,.45),inset 0 0 0 1px rgba(169,214,60,.6)}
+.tile.fakecard.sel{outline:2px solid var(--fluor);outline-offset:-1px;
+  box-shadow:0 0 7px rgba(169,214,60,.45)}
+/* 山札の変化を確認: 本文だけ内側スクロール、決定ボタンは下部固定で常時表示。
+   変化カードは小さめ・横スクロール行にして縦を圧迫しない */
+#slot .sheetbox.inflow:has(.deckreview){overflow:hidden}
+.deckreview{display:flex;flex-direction:column;height:100%;min-height:0}
+.deckreview-body{flex:1 1 auto;min-height:0;overflow-y:auto}
+.deckreview .revealrow{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+.deckreview .revealcard{flex:0 0 56px}
+.deckreview .revealcard img{width:56px}
+.deckreview .revealcard .rnm{font-size:10px}
+.deckreview-foot{flex:none;margin:6px 0 0;padding-top:6px;
+  border-top:1px solid var(--line);background:linear-gradient(180deg,#101722,#0a0f16)}
+.deckreview-foot .btn{flex:1;padding:10px 4px;font-size:14px}
+/* 捲り確認等の詳細でも決定ボタンがスクロール先に隠れないよう下部固定 */
+#slot .detailbox.inflow .btnrow{position:sticky;bottom:-6px;margin:6px -2px -2px;
+  padding:6px 2px 2px;background:linear-gradient(180deg,rgba(10,16,24,0),#0a1018 38%)}
+/* プレイエリア: 見出し文字を右側へ寄せ、カード列に縦幅を回す。
+   画像＋名前が枠内に収まり、下段見出しへ被らない */
+.playpanel{display:flex;align-items:stretch;gap:6px;height:64px}
+.playpanel .playarea{flex:1 1 auto;min-width:0;height:auto;min-height:0;
+  align-items:stretch;padding-top:0}
+.playpanel .ph{flex:0 0 84px;flex-direction:column;align-items:flex-end;
+  justify-content:center;gap:3px;text-align:right}
+.playpanel .ph .grow{flex:none;white-space:normal;overflow:hidden;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;
+  text-align:right;line-height:1.25}
+.playarea .mini{flex:0 0 56px;padding:2px 1px;justify-content:flex-start}
+.playarea .mini img{height:34px;flex:none}
+#battle.compact .playarea .mini img{height:34px}
+.playarea .mini .mn{flex:none;font-size:9px;line-height:1.2;margin-top:1px}
+@media (max-height:760px){
+  .playpanel{height:56px}
+  .playarea .mini img,#battle.compact .playarea .mini img{height:26px}
+  .playpanel .ph{flex-basis:76px}
+}
 </style>
 </head>
 <body>
@@ -1389,11 +1430,16 @@ async function showDeckReview(){
   log('山札の変化を確認: '+items.map(it=>
     `プレイヤー${it.p+1} ${KIND[it.kind]||it.kind} ${it.names.map(n=>`《${n}》`).join('、')}`).join(' / '));
   await new Promise(res=>{
-    showSheet(`<div class="ttl">山札の変化を確認</div>
+    /* 実機修正25: 決定ボタンはパネル下部に固定し、変化が多い時も
+       スクロールなしで常に見える（本文だけが内側でスクロールする） */
+    showSheet(`<div class="deckreview">
+      <div class="deckreview-body">
+      <div class="ttl">山札の変化を確認</div>
       <div class="small">このプレイで山札に起きた変化です。確認してから次へ進みます。</div>
       ${items.map(it=>`<div class="dlabel">プレイヤー${it.p+1}：${KIND[it.kind]||it.kind}${it.source?'（'+esc(it.source)+'）':''}</div>
         <div class="revealrow">${it.names.map(revealCardHTML).join('')}</div>`).join('')}
-      <div class="btnrow"><button class="btn" data-act="deck-review-ok">確認した（次へ）</button></div>`);
+      </div>
+      <div class="btnrow deckreview-foot"><button class="btn" data-act="deck-review-ok">確認した（次へ）</button></div></div>`);
     G.choice={type:'deckreview',pick:()=>{G.choice=null;closeSheet();res();}};
   });
 }
@@ -2063,12 +2109,15 @@ function leaderTileHTML(pIdx,i){
     ||(G.choice.highlight||[]).some(c=>c.p===pIdx&&c.idx===i));
   /* 実機修正10: 装備先選択では装備できないリーダーを暗く inert にする */
   const inert=G.choice&&G.choice.type==='leader'&&G.choice.inertNonCand&&!cand;
+  /* 実機修正25: 選択中リーダーは強く光らせる（2回目タップで確定） */
+  const sel=G.choice&&G.choice.type==='leader'&&G.choice.sel
+    &&G.choice.sel.p===pIdx&&G.choice.sel.idx===i;
   const img=editionImage(d,l.variant,l.awakened);
   const nmText=l.name+(isParallelVariant(d,l.variant)?'（P）':'');
   const stText=l.down?'DOWN':`HP${effHp(l)}/${hpMax(l)}`;
   const st2Text=`DMG${l.dmg} ATK${atkOf(p,l)}`;
   const eqText=l.eq.map(n=>EQ_SHORT[n]||n).join('・');
-  return `<button class="leader ${l.down?'down':''} ${l.awakened?'awk':''} ${cand?'cand':''} ${inert?'dim':''}"
+  return `<button class="leader ${l.down?'down':''} ${l.awakened?'awk':''} ${cand?'cand':''} ${sel?'sel':''} ${inert?'dim':''}"
     data-act="leader-tap" data-p="${pIdx}" data-i="${i}" data-key="leader-${pIdx}-${i}">
     <div class="bar c-${d.color}"></div>
     ${img?cardImg(img,l.name,'',256):''}
@@ -2113,13 +2162,16 @@ function playPanelHTML(){
   const viewIdx=(playAreaView===0||playAreaView===1)?playAreaView:G.turn;
   const p=G.players[viewIdx];
   const other=1-viewIdx;
-  return `<div class="playpanel"><div class="ph">
-    <span class="grow">プレイエリア：プレイヤー${viewIdx+1}${viewIdx===G.turn?'（ターン側）':'（相手側）'}${p.echoes.length?`　エコー ${p.echoes.map(n=>'《'+n+'》').join('')}`:''}${p.buffs.length?`　次のアタック ${p.buffs.map(b=>b.amt?'+'+b.amt+(b.cond?'（条件）':''):'《'+b.src+'》後効果待機').join(' ')}`:''}</span>
-    <span>${p.playArea.length}</span>
-    <button class="playswitch" data-act="play-switch" title="プレイエリア切替">⇄ P${other+1}</button></div>
+  /* 実機修正25: 見出し文字は右側へ寄せ、カード列に縦幅を回して
+     画像＋名前が枠内に収まるようにする */
+  return `<div class="playpanel">
     <div class="playarea">${p.playArea.map(n=>{const im=editionImage(CARD_BY_NAME[n],p.variants[n],false);
       return `<button class="mini" data-act="detail" data-name="${esc(n)}" data-key="play-${viewIdx}-${esc(n)}-${p.playArea.slice(0,p.playArea.indexOf(n)).filter(x=>x===n).length}">${im?cardImg(im,n,'',192):''}<span class="mn">${esc(n)}</span></button>`;}).join('')
-      ||'<span class="empty">プレイエリア（空）</span>'}</div></div>`;
+      ||'<span class="empty">プレイエリア（空）</span>'}</div>
+    <div class="ph">
+    <span class="grow">プレイエリア：プレイヤー${viewIdx+1}${viewIdx===G.turn?'（ターン側）':'（相手側）'}${p.echoes.length?`　エコー ${p.echoes.map(n=>'《'+n+'》').join('')}`:''}${p.buffs.length?`　次のアタック ${p.buffs.map(b=>b.amt?'+'+b.amt+(b.cond?'（条件）':''):'《'+b.src+'》後効果待機').join(' ')}`:''}</span>
+    <span>${p.playArea.length}枚</span>
+    <button class="playswitch" data-act="play-switch" title="プレイエリア切替">⇄ P${other+1}</button></div></div>`;
 }
 function renderBattle(){
   if(!G) return;
@@ -2142,7 +2194,7 @@ function renderBattle(){
   :`<div id="handwrap"><div id="handhead"><span class="grow">手札</span>
       <span class="mut small">タップでプレイ／長押しで拡大</span><span>${me.hand.length}</span></div>
       <div id="hand">${handChoice&&G.choice.fakeLabel
-        ?`<button class="tile fakecard" data-act="fake-pick" data-key="fakecard"><span>${esc(G.choice.fakeLabel)}</span></button>`:''}${me.hand.map((n,i)=>{
+        ?`<button class="tile fakecard ${G.choice.fakeSel?'sel':''}" data-act="fake-pick" data-key="fakecard"><span>${esc(G.choice.fakeLabel)}</span></button>`:''}${me.hand.map((n,i)=>{
         const c=CARD_BY_NAME[n];
         const playable=G.phase==='main'&&!G.busy&&!G.choice&&effectiveCost(G.turn,n)<=G.pp
           &&(c.kind!=='A'||aliveIdx(me).length&&aliveIdx(G.players[1-G.turn]).length);
@@ -2192,6 +2244,31 @@ function tacticsCost(pIdx,name){
 }
 
 /* ---------- 選択UI（選択の余地がある所だけ） ---------- */
+/* 実機修正25: リーダー対象選択も2タップ確定に統一する。
+   1回目タップで選択＋詳細表示（強く光る）、同じリーダーの2回目タップで確定。
+   アタック先選択中の自リーダータップ（アタッカー選び直し、実機修正6）は
+   対象確定ではなく切替操作のため従来通り即時切替とし、詳細も開かない。
+   装備タクティクス（実機修正10の即装備）もこの2タップ確定に合わせる。 */
+function makeLeaderPick(finish,opts={}){
+  let sel=null;
+  return c=>{
+    if(c.reselect){finish(c);return;}
+    if(sel&&sel.p===c.p&&sel.idx===c.idx){finish(c);return;}
+    sel=c;if(G.choice)G.choice.sel=c;
+    const l=G.players[c.p].leaders[c.idx];
+    if(opts.detail!==false){
+      const backBtn=(playSession&&G.busy)
+        ?`<div class="btnrow"><button class="btn sub" data-act="play-back">戻る（使用前に戻す）</button></div>`:'';
+      showDetail(detailHTMLFor(l.name,
+        `<div class="small ldstatus">「${esc(l.name)}」を選択中。もう一度タップで決定します。</div>${backBtn}`,
+        {variant:l.variant,awakened:l.awakened}),
+        {type:'leaderchoice'},{hideClose:true});
+    }
+    if(opts.onSelect)opts.onSelect(c);
+    G.sub=`「${l.name}」を選択中。もう一度タップで決定`;
+    renderBattle();
+  };
+}
 function chooseLeader(title,cands,opts={}){
   if(cands.length===1&&!opts.optional&&!opts.force){
     const c=cands[0];
@@ -2203,10 +2280,13 @@ function chooseLeader(title,cands,opts={}){
     const buttons=[];
     if(opts.optional) buttons.push({label:opts.optionalLabel||'選ばない',fn:()=>finish(null),sub:true});
     if(opts.cancel) buttons.push({label:'キャンセル',fn:()=>finish(undefined),sub:true});
-    function finish(v){G.choice=null;renderBattle();res(v);}
-    G.choice={type:'leader',cands,altCands:opts.altCands||[],buttons,
-      highlight:opts.highlight||[],pick:c=>finish(c)};
-    setMsg(title,opts.sub||'光っているリーダーをタップしてください');
+    function finish(v){
+      G.choice=null;
+      if(detailSource&&detailSource.type==='leaderchoice')closeDetail();
+      renderBattle();res(v);}
+    G.choice={type:'leader',cands,altCands:opts.altCands||[],buttons,sel:null,
+      highlight:opts.highlight||[],pick:makeLeaderPick(finish)};
+    setMsg(title,opts.sub||'タップで選択、同じリーダーをもう一度タップで決定');
   });
 }
 function chooseOption(title,options,sub,headerHTML){
@@ -2227,6 +2307,7 @@ function chooseCardsSheet(title,cards,opts={}){
   const min=opts.min??1,max=opts.max??1;
   return new Promise((res,rej)=>{registerPlayAbort(rej);
     const selected=new Set();
+    let noneSel=false; /* 実機修正25: 架空カードも2回目タップで確定 */
     function confirm(){
       if(!(selected.size>=min&&selected.size<=max))return;
       const v=[...selected].map(i=>cards[i]);G.choice=null;closeSheet();closeDetail();renderBattle();res(v);
@@ -2246,9 +2327,9 @@ function chooseCardsSheet(title,cards,opts={}){
         ${opts.sub?`<div class="small">${esc(opts.sub)}</div>`:''}
         <div class="small">${max===1
           ?'タップで選択・詳細／同じカードをもう一度タップで決定'
-          :`タップで選択（${selected.size}/${max}）／上部の決定ボタンで確定`}</div>
+          :`タップで選択（${selected.size}/${max}）／上部の決定ボタンで確定${opts.optionalLabel?`（「${esc(opts.optionalLabel)}」は2回タップで確定）`:''}`}</div>
         <div class="pickrow">${opts.optionalLabel
-          ?`<button class="tile fakecard pickfake" data-act="sheet-none" data-key="fakecard"><span>${esc(opts.optionalLabel)}</span></button>`:''}${cards.map((c,i)=>
+          ?`<button class="tile fakecard pickfake ${noneSel?'sel':''}" data-act="sheet-none" data-key="fakecard"><span>${esc(opts.optionalLabel)}</span></button>`:''}${cards.map((c,i)=>
           tileHTML(c.name,{act:'sheet-card',pick:true,data:`data-i="${i}"`,key:'sheet-'+c.name+'-'+i,
             cls:(c.dim?'dim ':'')+(selected.has(i)?'sel':'')})).join('')}</div>
         ${notes?`<div class="small picknotes">${notes}</div>`:''}`);
@@ -2261,13 +2342,16 @@ function chooseCardsSheet(title,cards,opts={}){
           const v=[...selected].map(j=>cards[j]);G.choice=null;closeSheet();closeDetail();renderBattle();res(v);return;
         }
         showDetail(detailHTMLFor(cards[i].name));
+        noneSel=false;
         if(max===1){selected.clear();selected.add(i);}
         else if(selected.has(i))selected.delete(i);
         else if(selected.size<max)selected.add(i);
         draw();
       },
       confirm,
-      none:()=>{G.choice=null;closeSheet();closeDetail();renderBattle();res([]);}};
+      none:()=>{
+        if(!noneSel){noneSel=true;selected.clear();draw();return;}
+        G.choice=null;closeSheet();closeDetail();renderBattle();res([]);}};
     draw();
   });
 }
@@ -2283,6 +2367,10 @@ function chooseHand(pIdx,title,count,opts={}){
   }
   return new Promise((res,rej)=>{registerPlayAbort(rej);
     const selected=new Set();
+    /* 実機修正25: 1枚だけ選ぶ場面は任意・最大1枚でも2タップ確定。
+       複数枚・合計コスト選択は従来通りトグル＋案内バーの決定ボタン。 */
+    const single=n===1&&!opts.minCost;
+    let fakeSel=false;
     const costTotal=()=>[...selected].reduce((a,i)=>a+CARD_BY_NAME[p.hand[i]].cost,0);
     function valid(){
       if(opts.minCost)return costTotal()>=opts.minCost;
@@ -2301,18 +2389,40 @@ function chooseHand(pIdx,title,count,opts={}){
         toast(opts.minCost?`合計コスト${costTotal()}では足りません（${opts.minCost}以上必要）`:`${n}枚選んでください`);
         return;
       }
+      if(detailSource&&detailSource.type==='handchoice')closeDetail();
       const v=[...selected];G.choice=null;renderBattle();res(v);
     }
     G.choice={type:'hand',p:pIdx,selected,buttons:buttons(),fakeLabel:opts.fakeLabel||null,
-      fake:()=>{selected.clear();G.choice=null;renderBattle();res([]);},
+      fakeSel:false,
+      fake:()=>{
+        if(!fakeSel){
+          fakeSel=true;selected.clear();G.choice.fakeSel=true;
+          const backBtn=(playSession&&G.busy)
+            ?`<div class="btnrow"><button class="btn sub" data-act="play-back">戻る（使用前に戻す）</button></div>`:'';
+          showDetail(`<div class="nm">${esc(opts.fakeLabel)}</div>
+            <div class="small ldstatus">「${esc(opts.fakeLabel)}」を選択中。もう一度タップで決定します。</div>${backBtn}`,
+            {type:'handchoice'},{hideClose:true});
+          G.choice.buttons=buttons();renderBattle();return;
+        }
+        selected.clear();
+        if(detailSource&&detailSource.type==='handchoice')closeDetail();
+        G.choice=null;renderBattle();res([]);},
       pick:i=>{
-        if(n===1&&!opts.minCost&&!opts.upTo&&!opts.optional){
+        fakeSel=false;G.choice.fakeSel=false;
+        if(single){
           if(selected.has(i)){finish();return;}
           selected.clear();selected.add(i);
+          const backBtn=(playSession&&G.busy)
+            ?`<div class="btnrow"><button class="btn sub" data-act="play-back">戻る（使用前に戻す）</button></div>`:'';
+          showDetail(detailHTMLFor(p.hand[i],
+            `<div class="small ldstatus">《${esc(p.hand[i])}》を選択中。もう一度タップで決定します。</div>${backBtn}`),
+            {type:'handchoice'},{hideClose:true});
         }else if(selected.has(i))selected.delete(i);
         else if(selected.size<n)selected.add(i);
         G.choice.buttons=buttons();renderBattle();}};
-    setMsg(title,opts.sub||'手札から選んで決定してください');
+    setMsg(title,opts.sub||(single
+      ?'タップで選択・詳細、同じカードをもう一度タップで決定'
+      :'手札から選んで決定してください'));
   });
 }
 async function discardFromHand(pIdx,count,reason,opts={}){
@@ -2511,7 +2621,7 @@ async function chooseAttackerTarget(pIdx,cardName,label){
       {cancel:true,force:tgtIdx.length>1,highlight:[{p:pIdx,idx:attackerIdx}],
        altCands:aliveIdx(p).map(idx=>({p:pIdx,idx,reselect:true})),
        sub:flagIdx>=0?'ターゲットフラッグのため対象が固定されています'
-         :'光っている相手リーダーをタップ（自リーダータップでアタッカー変更）'});
+         :'相手リーダーをタップで選択、もう一度タップでアタック（自リーダータップでアタッカー変更）'});
     if(!target) return null;
     if(target.reselect){attackerIdx=target.idx;continue;}
     return {attackerIdx,targetIdx:target.idx};
@@ -3603,7 +3713,9 @@ function openTactics(pIdx,keepSel){
       const ed=c?resolveEdition(c,p.variants[nm]):null;
       const tx=(ed&&ed.effect)||(c&&c.text)||'';
       const guide=EQUIP_TACTICS.includes(nm)&&isTurn
-        ?'光っている装備可能なリーダーをタップするとすぐに装備します'
+        ?(G.choice&&G.choice.tacEquip&&G.choice.sel
+          ?`「${esc(G.players[G.choice.sel.p].leaders[G.choice.sel.idx].name)}」を選択中。もう一度タップで装備`
+          :'装備可能なリーダーをタップで選択、もう一度タップで装備')
         :'もう一度タップでプレイ';
       return `<div class="tacdetail"><b>《${esc(nm)}》</b> <span class="small">${guide}</span><div class="txt">${esc(tx)}</div></div>`;})():''}
     ${isTurn&&G.tacticsBanned?'<div class="small">ラウンド先攻の初ターンはタクティクスをプレイできません（PPチケットは除く前提）。</div>':''}
@@ -3620,11 +3732,14 @@ function armEquipTactics(pIdx,itemIdx){
   const cands=aliveIdx(p).filter(li=>!p.leaders[li].eq.includes(it.name))
     .map(idx=>({p:pIdx,idx}));
   if(!cands.length){G.choice=null;return false;}
-  G.choice={type:'leader',cands,altCands:[],buttons:[],highlight:[],
+  /* 実機修正25: 装備先も2タップ確定（1回目で選択表示、2回目で装備）。
+     シート内のタクティクス詳細は残すためリーダー詳細は開かない。 */
+  G.choice={type:'leader',cands,altCands:[],buttons:[],highlight:[],sel:null,
     inertNonCand:true,tacEquip:{p:pIdx,itemIdx,name:it.name},
-    pick:c=>{G.choice=null;tacSel=null;playTactics(pIdx,itemIdx,c);}};
+    pick:makeLeaderPick(c=>{G.choice=null;tacSel=null;playTactics(pIdx,itemIdx,c);},
+      {detail:false,onSelect:()=>openTactics(pIdx,true)})};
   G.msg=`《${it.name}》: 装備するリーダーを選択`;
-  G.sub='光っているリーダーをタップするとすぐに装備します';
+  G.sub='リーダーをタップで選択、もう一度タップで装備します';
   return true;
 }
 async function playTactics(pIdx,itemIdx,presetLeader){
@@ -4163,7 +4278,7 @@ loadOfficialCards();
 window.__xst={get G(){return G;},get decks(){return decks;},get view(){return view;},
   DATA,validateDeck,matchQuery,LEADER_BY_NAME,CARD_BY_NAME,encodeDeckCode,decodeDeckCode,
   startMatch,resolveAttack,resolveMemoria,effectImplStatus,playFromHand,playTactics,endTurn,startTurn,cleanupPlayArea,openTactics,renderHome,renderBattle,renderEdit,lsGet,LS,
-  chooseCardsSheet,chooseHand,fitStyle,emWidth,
+  chooseCardsSheet,chooseHand,chooseLeader,makeLeaderPick,showDeckReview,playPanelHTML,fitStyle,emWidth,
   setDraft:d=>{draft=d;},get draft(){return draft;},
   setPoolFilter:f=>{poolFilter=f;},poolListHTML,cardLegalReason,cardHardBlockReason,
   sortedNormalLeaders,parallelLeaderTiles,applyLeaderChange,openLeaderPicker,leaderDetailPanelHTML,leaderPatternsHTML,
