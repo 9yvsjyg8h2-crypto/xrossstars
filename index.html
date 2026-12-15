@@ -664,6 +664,12 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
   box-shadow:0 12px 40px rgba(0,0,0,.7);background:#0d131d}
 .zoomfig figcaption{font-weight:800;font-size:13px;color:#dbe7f0;text-align:center}
 .zoomclose{min-width:170px;padding:10px 14px}
+
+.tile .prbadge{position:absolute;right:3px;bottom:3px;background:#b8860b;color:#fff;border-radius:4px;
+  font-size:9px;font-weight:800;padding:0 4px}
+.varbtn{display:flex;align-items:center;gap:8px;text-align:left}
+.varthumb{width:34px;aspect-ratio:63/88;object-fit:cover;border-radius:4px;flex:none}
+.varthumb.tac{width:52px;aspect-ratio:88/63}
 </style>
 </head>
 <body>
@@ -757,10 +763,18 @@ function editionKey(e){
   return e.id!==null&&e.id!==undefined&&e.id!==''?'api:'+e.id
     :'api:'+[e.productCode,e.displayNumber||e.cardNumber,e.rarity,e.isParallel?'P':'N'].join('|');
 }
+/* 実機修正22: プロモ版は収録コードPR（プロモーションカード）／LO
+   （Leaders Openプロモ）で判定する。公式APIではプロモの大半が
+   is_parallel=false のため、パラレル一覧には出ず版選択でしか選べなかった。
+   エレガントドミネートPR-078（1st Anniv.絵違い）も is_parallel=false。 */
+function isPromoEdition(e){return !!e&&(e.productCode==='PR'||e.productCode==='LO');}
 function editionLabel(e){
   if(!e) return '';
-  let label=[e.productCode,e.displayNumber||e.cardNumber].filter(Boolean).join(' ');
+  const num=e.displayNumber||e.cardNumber;
+  let label=(num&&e.productCode&&num.startsWith(e.productCode))?num
+    :[e.productCode,num].filter(Boolean).join(' ');
   if(e.rarity&&!label.endsWith(e.rarity)) label+=(label?' ':'')+e.rarity;
+  if(isPromoEdition(e)) label+='（プロモ）';
   if(e.isParallel) label+='（パラレル）';
   return label||'公式版';
 }
@@ -1165,6 +1179,7 @@ const variant=opts.variant;
 const obj=isLeader?l:c;
 const img=editionImage(obj,variant,opts.awakened);
 const parallel=isParallelVariant(obj,variant);
+const promo=isPromoEdition(resolveEdition(obj,variant));
 const meta=isLeader?`${COLOR_JA[l.color]} HP${l.hpPre}→${l.hpPost} ATK${l.atkPre}→${l.atkPost}`
 :`${KIND_JA[c.kind]} ${COLOR_JA[c.color]} コスト${c.cost}${c.ace?' ACE':''}${c.dedicated?' 専用':''}`;
 if(opts.pick){
@@ -1172,7 +1187,7 @@ if(opts.pick){
 return `<button class="tile pick ${opts.cls||''}" data-act="${opts.act||'detail'}" data-name="${esc(name)}"
 ${opts.key?`data-key="${esc(opts.key)}"`:''} ${opts.data||''} ${opts.disabled?'disabled':''}>
 ${img?`<img src="${esc(img)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">`:'<span class="picknoimg"></span>'}
-<span class="picknm">${esc(name)}${parallel?'（P）':''}</span>
+<span class="picknm">${esc(name)}${promo?'（プロモ）':parallel?'（P）':''}</span>
 ${opts.count?`<span class="cnt">×${opts.count}</span>`:''}
 </button>`;
 }
@@ -1181,7 +1196,7 @@ ${opts.key?`data-key="${esc(opts.key)}"`:''} ${opts.data||''} ${opts.disabled?'d
 ${opts.noBar?'':`<div class="bar c-${color}"></div>`}
 <div class="nm">${esc(name)}</div><div class="meta">${esc(meta)}</div>
 ${img?`<img src="${esc(img)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">`:''}
-${parallel?'<span class="pbadge">パラレル</span>':''}
+${parallel?'<span class="pbadge">パラレル</span>':''}${promo?'<span class="prbadge">プロモ</span>':''}
 ${opts.badge?`<span class="wbadge">${esc(opts.badge)}</span>`:''}
 ${opts.count?`<span class="cnt">×${opts.count}</span>`:''}
 </button>`;
@@ -1452,7 +1467,7 @@ function renderHome(){
 }
 
 /* ---------- デッキ編集 ---------- */
-let poolFilter={q:'',kind:'',color:'',cost:'',ace:false};
+let poolFilter={q:'',kind:'',color:'',cost:'',ace:false,promo:false};
 /* 実機修正11: 通常一覧（ノーマル→最後にパラレル全て）⇔パラレル一覧の切替 */
 let poolListMode='normal', leaderListMode='normal', pickerNote='';
 /* 実機修正12: リーダー一覧はタップで詳細表示（即追加しない） */
@@ -1528,7 +1543,7 @@ function tacticsSlotHTML(d,i){
   const name=d.tactics[i];
   if(!name) return `<button class="slot" data-act="pick-tactics" data-i="${i}">タクティクス${i+1}</button>`;
   const c=CARD_BY_NAME[name];
-  const img=editionImage(c,null,false);
+  const img=editionImage(c,(d.variants||{})[name],false);
   return `<button class="slot filled tac-slot" data-act="pick-tactics" data-i="${i}">
     ${img?`<img class="slotimg tac" src="${esc(img)}" alt="${esc(name)}" loading="lazy" onerror="this.remove()">`:''}
     <div class="nm">${esc(name)}</div><div class="meta">${esc(c.subtype||'')} コスト${c.cost}</div></button>`;
@@ -1564,14 +1579,41 @@ function poolListHTML(){
   const parallelHTML=parallelTiles.length
     ? `<div class="grid">${parallelTiles.map(t=>poolTileHTML(t.card,t.edition)).join('')}</div>`
     : '<div class="small">パラレル版がありません（公式カード情報の取得後に表示されます）。</div>';
+  /* 実機修正22: プロモ版タイル（PR/LO収録）。パラレルでないプロモも含む。
+     プロモ絞り込みON時はプロモ版だけを一覧表示する。 */
+  const promoTiles=[];
+  for(const c of list) for(const e of (c.editions||[])) if(isPromoEdition(e)) promoTiles.push({card:c,edition:e});
+  promoTiles.sort((a,b)=>(legalRank(a.card)-legalRank(b.card))
+    ||(sortIdx.get(a.card.name)-sortIdx.get(b.card.name))
+    ||editionCmp(a.edition,b.edition));
+  const promoHTML=promoTiles.length
+    ? `<div class="grid">${promoTiles.map(t=>poolTileHTML(t.card,t.edition)).join('')}</div>`
+    : '<div class="small">プロモ版がありません（公式カード情報の取得後に表示されます）。</div>';
   let body='';
-  if(poolListMode==='parallel'){
+  if(poolFilter.promo){
+    body=`<h3 class="poolsec">プロモ一覧（${promoTiles.length}版）</h3>${promoHTML}`;
+  }else if(poolListMode==='parallel'){
     body=`<h3 class="poolsec">パラレル一覧（${parallelTiles.length}版）</h3>${parallelHTML}`;
+  }else if(poolFilter.q){
+    /* 検索時は絵違い・再録・プロモを含む全ての版（通常タイルの既定版を除く）を出す */
+    const altTiles=[];
+    for(const c of list) for(const e of (c.editions||[]))
+      if(!c.defaultEdition||e.key!==c.defaultEdition.key) altTiles.push({card:c,edition:e});
+    altTiles.sort((a,b)=>(legalRank(a.card)-legalRank(b.card))
+      ||(sortIdx.get(a.card.name)-sortIdx.get(b.card.name))
+      ||editionCmp(a.edition,b.edition));
+    body=(normalList.length
+      ? `<div class="grid">${normalList.map(c=>poolTileHTML(c,null)).join('')}</div>`
+      : '<div class="small">該当カードがありません。</div>')
+      +(altTiles.length
+        ? `<h3 class="poolsec">絵違い・パラレル・プロモ等の版（${altTiles.length}版）</h3><div class="grid">${altTiles.map(t=>poolTileHTML(t.card,t.edition)).join('')}</div>`
+        :'');
   }else{
     body=(normalList.length
       ? `<div class="grid">${normalList.map(c=>poolTileHTML(c,null)).join('')}</div>`
       : '<div class="small">該当カードがありません。</div>')
-      +`<h3 class="poolsec">パラレル（${parallelTiles.length}版）</h3>${parallelHTML}`;
+      +`<h3 class="poolsec">パラレル（${parallelTiles.length}版）</h3>${parallelHTML}`
+      +`<h3 class="poolsec">プロモ（${promoTiles.length}版）</h3>${promoHTML}`;
   }
   return body+`<div class="small" style="margin-top:4px">タップで追加。条件外のカードもリーダー専用カード以外は追加でき、構築チェックに警告が残ります。暗いカードは専用リーダーがいないため追加できません（タップで詳細）。採用カードはタップで詳細・枚数・版を調整できます。</div>`;
 }
@@ -1607,6 +1649,7 @@ function renderEdit(){
       ${[['','全種別'],['A','アタック'],['M','メモリア']].map(([k,label])=>
         `<button class="chip ${poolFilter.kind===k?'on':''}" data-act="pool-kind" data-k="${k}">${label}</button>`).join('')}
       <button class="chip ${poolFilter.ace?'on':''}" data-act="pool-ace">ACE</button>
+      <button class="chip ${poolFilter.promo?'on':''}" data-act="pool-promo">プロモ</button>
       ${[['','全色'],['red','赤'],['blue','青'],['green','緑'],['yellow','黄'],['none','無色']].map(([k,label])=>
         `<button class="chip ${poolFilter.color===k?'on':''}" data-act="pool-color" data-k="${k}">${label}</button>`).join('')}
       ${[['','全コスト'],['0','0'],['1','1'],['2','2'],['3','3']].map(([k,label])=>
@@ -1661,7 +1704,7 @@ function leaderPickTileHTML(l,i,edition){
   return `<button class="tile leaderpick ${dup?'dim':''} ${sel||showing?'sel':''}" data-act="leader-pick-detail"
     data-name="${esc(l.name)}" data-i="${i}" data-variant="${esc(edition?edition.key:'')}">
     <span class="lpimg">${img?`<img src="${esc(img)}" alt="${esc(l.name)}" loading="lazy" onerror="this.remove()">`:''}</span>
-    <span class="lpnm">${esc(l.name)}${edition?'（P）':''}</span>
+    <span class="lpnm">${esc(l.name)}${edition?(isPromoEdition(edition)?'（プロモ）':'（P）'):''}</span>
     <span class="lpmeta">${COLOR_JA[l.color]} HP${l.hpPre}→${l.hpPost}${edition?' '+esc(edition.productCode):''}</span>
   </button>`;
 }
@@ -1803,15 +1846,38 @@ function openLeaderPicker(i){
     ${pickerNote?`<div class="small picknote">${esc(pickerNote)}</div>`:''}
     ${leaderDetailPanelHTML(i)}`);
 }
+/* 実機修正22: タクティクスもパラレル・絵違い（AN01 TR等）・プロモ版を選べる。
+   プロモ絞り込みチップでプロモ版だけにもできる。版はdraft.variantsに保存し
+   スロット・デッキ一覧・対戦表示に反映する。 */
+let tacticsPromoOnly=false;
 function openTacticsPicker(i){
+  const tacTile=(c,edition)=>tileHTML(c.name,{
+    act:'set-tactics',variant:edition?edition.key:null,
+    data:`data-i="${i}" data-variant="${esc(edition?edition.key:'')}"`,
+    cls:(c.banned||(draft.tactics.includes(c.name)&&draft.tactics[i]!==c.name))?'dim':''});
   pickerSheet(`タクティクス${i+1}を選択`,q=>{
     const list=DATA.cards.filter(c=>c.kind==='T'&&matchQuery(c._hay,q));
-    return `<div class="grid2">${list.map(c=>tileHTML(c.name,{
-      act:'set-tactics',data:`data-i="${i}"`,
-      cls:(c.banned||(draft.tactics.includes(c.name)&&draft.tactics[i]!==c.name))?'dim':''})).join('')}</div>
-      ${draft.tactics[i]?`<div class="btnrow"><button class="btn sub" data-act="detail" data-name="${esc(draft.tactics[i])}">現在のタクティクスの詳細</button>
-      <button class="btn danger" data-act="clear-tactics" data-i="${i}">外す</button></div>`:''}`;
-  });
+    const promoTiles=[],altTiles=[];
+    for(const c of list) for(const e of (c.editions||[])){
+      if(isPromoEdition(e)) promoTiles.push({card:c,edition:e});
+      else if(!c.defaultEdition||e.key!==c.defaultEdition.key) altTiles.push({card:c,edition:e});
+    }
+    const byEd=(a,b)=>editionCmp(a.edition,b.edition)||a.card.name.localeCompare(b.card.name,'ja');
+    promoTiles.sort(byEd);altTiles.sort(byEd);
+    let body='';
+    if(tacticsPromoOnly){
+      body=`<h3 class="poolsec">プロモ一覧（${promoTiles.length}版）</h3>`
+        +(promoTiles.length?`<div class="grid2">${promoTiles.map(t=>tacTile(t.card,t.edition)).join('')}</div>`
+          :'<div class="small">プロモ版がありません（公式カード情報の取得後に表示されます）。</div>');
+    }else{
+      body=`<div class="grid2">${list.map(c=>tacTile(c,null)).join('')}</div>`
+        +(promoTiles.length?`<h3 class="poolsec">プロモ（${promoTiles.length}版）</h3><div class="grid2">${promoTiles.map(t=>tacTile(t.card,t.edition)).join('')}</div>`:'')
+        +(altTiles.length?`<h3 class="poolsec">絵違い・パラレル等の版（${altTiles.length}版）</h3><div class="grid2">${altTiles.map(t=>tacTile(t.card,t.edition)).join('')}</div>`:'');
+    }
+    return body
+      +(draft.tactics[i]?`<div class="btnrow"><button class="btn sub" data-act="detail" data-name="${esc(draft.tactics[i])}">現在のタクティクスの詳細</button>
+      <button class="btn danger" data-act="clear-tactics" data-i="${i}">外す</button></div>`:'');
+  },()=>`<div class="poolbar-row"><button class="chip ${tacticsPromoOnly?'on':''}" data-act="tactics-promo">プロモ</button></div>`);
 }
 /* リーダー設定＋専用カード自動追加（各4枚。プリセットの専用カード採用が
    ほぼ全て4枚であることに基づく）。入れ替え時は旧リーダーの専用カードを
@@ -1848,9 +1914,10 @@ function variantBtns(name,isLeader){
     const curEdition=resolveEdition(obj,cur);
     return `<div class="small" style="margin-top:6px"><b>版を選択</b>（公式APIの実在する版）</div>
     <div class="btnrow" style="flex-direction:column">
-    ${obj.editions.map(e=>`<button class="btn ${curEdition&&curEdition.key===e.key?'':'sub'}"
+    ${obj.editions.map(e=>`<button class="btn varbtn ${curEdition&&curEdition.key===e.key?'':'sub'}"
       data-act="set-variant" data-name="${esc(name)}" data-v="${esc(e.key)}" data-leader="${isLeader?1:0}">
-      ${esc(editionLabel(e))}${e.productName?'（'+esc(e.productName)+'）':''}</button>`).join('')}
+      ${e.imageUrl?`<img class="varthumb${obj.kind==='T'?' tac':''}" src="${esc(e.imageUrl)}" alt="" loading="lazy" onerror="this.remove()">`:''}
+      <span>${esc(editionLabel(e))}${e.productName?'（'+esc(e.productName)+'）':''}</span></button>`).join('')}
     </div>
     <div class="small">版は表示のみに反映され、構築判定はカード名単位です。</div>`;
   }
@@ -2029,7 +2096,7 @@ function renderBattle(){
       <div id="handhead"><span class="grow">タクティクス候補</span>
       <span class="mut small">タップで選択・詳細／再タップで決定</span></div>
       <div id="tacrow">${me.tacticsDeck.map((n,i)=>
-        tileHTML(n,{act:'tacset-pick',data:`data-i="${i}"`,key:'tacset-'+n,
+        tileHTML(n,{act:'tacset-pick',data:`data-i="${i}"`,key:'tacset-'+n,variant:me.variants[n],
           cls:G.choice.sel===i?'sel':''})).join('')}</div>
       <div id="handbar">
         <button data-act="tacset-confirm" ${G.choice.sel===null||G.choice.sel===undefined?'disabled':''}>決定${G.choice.sel!==null&&G.choice.sel!==undefined?'（《'+esc(me.tacticsDeck[G.choice.sel])+'》を伏せてセット）':''}</button>
@@ -3482,7 +3549,7 @@ function openTactics(pIdx,keepSel){
         note='装備できるリーダーがいない';
       const canPlay=isTurn&&!G.busy&&(!G.choice||G.choice.tacEquip)
         &&(it.ticket||(!G.tacticsUsed&&!G.tacticsBanned))&&cost<=G.pp&&!note;
-      const im=editionImage(CARD_BY_NAME[it.name],null,false);
+      const im=editionImage(CARD_BY_NAME[it.name],p.variants[it.name],false);
       return `<div class="tacitem ${tacSel===i?'sel':''}">
         <button class="tacthumb ${tacSel===i?'sel':''}" data-act="tactics-detail" data-i="${i}" data-p="${pIdx}">
           ${im?`<img src="${esc(im)}" alt="${esc(it.name)}" loading="lazy" onerror="this.remove()">`:''}<span>${esc(it.name)}</span></button>
@@ -3496,7 +3563,7 @@ function openTactics(pIdx,keepSel){
       </div>`;
     }).join('')}</div>
     ${tacSel!==null&&items[tacSel]?(()=>{const nm=items[tacSel].name,c=CARD_BY_NAME[nm];
-      const ed=c?resolveEdition(c,null):null;
+      const ed=c?resolveEdition(c,p.variants[nm]):null;
       const tx=(ed&&ed.effect)||(c&&c.text)||'';
       const guide=EQUIP_TACTICS.includes(nm)&&isTurn
         ?'光っている装備可能なリーダーをタップするとすぐに装備します'
@@ -3802,12 +3869,17 @@ document.addEventListener('click',async e=>{
       const i=+el.dataset.i,c=CARD_BY_NAME[name];
       if(c.banned){toast('このカードはタクティクスデッキに入れられません／BANです');break;}
       if(draft.tactics.includes(name)&&draft.tactics[i]!==name){toast('タクティクスは重複できません');break;}
-      draft.tactics[i]=name;closeSheet();refreshEditKeepScroll();break;}
+      draft.tactics[i]=name;
+      if(el.dataset.variant) draft.variants[name]=el.dataset.variant;
+      else delete draft.variants[name];
+      closeSheet();refreshEditKeepScroll();break;}
+    case 'tactics-promo': tacticsPromoOnly=!tacticsPromoOnly;renderPickerSheet();break;
     case 'clear-tactics': draft.tactics[+el.dataset.i]=null;closeSheet();refreshEditKeepScroll();break;
     case 'pool-kind': poolFilter.kind=el.dataset.k;refreshEditKeepScroll();break;
     case 'pool-color': poolFilter.color=el.dataset.k;refreshEditKeepScroll();break;
     case 'pool-cost': poolFilter.cost=el.dataset.k;refreshEditKeepScroll();break;
     case 'pool-ace': poolFilter.ace=!poolFilter.ace;refreshEditKeepScroll();break;
+    case 'pool-promo': poolFilter.promo=!poolFilter.promo;refreshEditKeepScroll();break;
     case 'pool-add':{
       if(el.dataset.reason){showDetail(detailHTMLFor(name,
         `<div class="ng">追加できません: ${esc(el.dataset.reason)}</div>`));break;}
@@ -4026,7 +4098,7 @@ window.__xst={get G(){return G;},get decks(){return decks;},get view(){return vi
   sortedNormalLeaders,parallelLeaderTiles,applyLeaderChange,openLeaderPicker,leaderDetailPanelHTML,leaderPatternsHTML,
   get leaderDetailSel(){return leaderDetailSel;},
   setListMode:(t,m)=>{if(t==='leader')leaderListMode=m;else poolListMode=m;},
-  applyOfficialCards,loadOfficialCards,resolveEdition,editionImage,editionLabel,openFaceZoom,closeFaceZoom,
+  applyOfficialCards,loadOfficialCards,resolveEdition,editionImage,editionLabel,isPromoEdition,openTacticsPicker,openFaceZoom,closeFaceZoom,
   fetchOfficialDeck,convertOfficialDeck,importOfficialDeck,mergeOfficialEditions,
   get officialState(){return officialState;}};
 </script>
