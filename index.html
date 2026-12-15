@@ -1457,17 +1457,19 @@ let poolFilter={q:'',kind:'',color:'',cost:'',ace:false};
 let poolListMode='normal', leaderListMode='normal', pickerNote='';
 /* 実機修正12: リーダー一覧はタップで詳細表示（即追加しない） */
 let leaderDetailSel=null; // {i,name,variant} 詳細表示中のリーダー
-/* 実機修正20: 種別（アタック→メモリア→タクティクス）→あいうえお順。
+/* 実機修正20・21: 種別（アタック→メモリア→タクティクス）→色（赤→青→緑→黄→無色）
+   →あいうえお順。コスト順は入れない。
    読みは公式name_kana優先、なければ埋め込みよみがな先頭。カタカナはひらがな化。 */
 function cardSortKey(c,name){
   const raw=(c&&(c.nameKana||(c.yomi&&c.yomi[0])))||name;
   return String(raw).replace(/[ァ-ヶ]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0x60));
 }
 function sortedCards(names){
-  const ko={A:0,M:1,T:2};
+  const ko={A:0,M:1,T:2},co={red:0,blue:1,green:2,yellow:3,none:4};
   return [...names].sort((a,b)=>{const x=CARD_BY_NAME[a],y=CARD_BY_NAME[b];
     if(!x||!y) return a.localeCompare(b,'ja');
     return ko[x.kind]-ko[y.kind]
+      ||(co[x.color]??4)-(co[y.color]??4)
       ||cardSortKey(x,a).localeCompare(cardSortKey(y,b),'ja')
       ||a.localeCompare(b,'ja');});
 }
