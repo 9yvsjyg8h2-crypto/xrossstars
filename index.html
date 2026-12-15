@@ -1153,7 +1153,7 @@ async function importOfficialDeck(uuid){
 
 /* ---------- 保存 ---------- */
 const LS={decks:'xst.decks.v1',seeded:'xst.seeded.v1',records:'xst.records.v1',
-logs:'xst.matchlogs.v1',lastpair:'xst.lastpair.v1'};
+logs:'xst.matchlogs.v1',lastpair:'xst.lastpair.v1',prevBackup:'xst.prevBackup.v1'};
 function lsGet(k,def){try{const v=localStorage.getItem(k);return v?JSON.parse(v):def;}catch(e){return def;}}
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 let decks=lsGet(LS.decks,null);
@@ -1546,6 +1546,7 @@ function renderHome(){
     </div>`;}).join('')||'<div class="panel">デッキがありません。新規作成してください。</div>'}
     <div class="btnrow"><button class="btn" data-act="new-deck">新規デッキ作成</button>
       <button class="btn sub" data-act="import-menu">コード取り込み</button></div>
+    ${backupPanelHTML()}
   </div>${navHTML()}`;
 }
 
@@ -3842,6 +3843,145 @@ function downloadJSON(filename,obj){
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
 
+/* ---------- 全データ書き出し／読み込み（実機修正26） ----------
+   端末内保存（デッキ・戦績・対戦ログ・前回対戦ペア・初期投入フラグ）を
+   1ファイルJSONにまとめる。公式カードキャッシュは再取得できるため含めない。
+   読み込みは形式検証→件数確認→上書きの順で、直前データは端末内に
+   自動退避して戻せるようにする（退避分自体は書き出しに含めない）。 */
+const BACKUP_APP='xrosstars-manual-play';
+let pendingBackup=null;
+function backupFilename(d){
+  const p=n=>String(n).padStart(2,'0');
+  return `xrosstars-backup-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}.json`;
+}
+function currentData(){
+  return {decks:clone(decks),seeded:!!lsGet(LS.seeded,false),
+    records:lsGet(LS.records,{}),logs:lsGet(LS.logs,[]),
+    lastpair:lsGet(LS.lastpair,null)};
+}
+function buildBackup(){
+  return {app:BACKUP_APP,type:'backup',version:1,
+    exportedAt:new Date().toISOString(),data:currentData()};
+}
+function backupCounts(data){
+  const recs=data&&data.records&&typeof data.records==='object'
+    ?Object.values(data.records):[];
+  return {decks:Array.isArray(data&&data.decks)?data.decks.length:0,
+    records:recs.length,
+    matches:recs.reduce((a,r)=>a+((r&&+r.w)||0),0),
+    logs:Array.isArray(data&&data.logs)?data.logs.length:0};
+}
+function countsText(c){
+  return `デッキ${c.decks}件・戦績${c.records}件（${c.matches}試合分）・対戦ログ${c.logs}試合`;
+}
+const isPlainObj=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
+function parseBackupText(text){
+  const fail=error=>({ok:false,error});
+  if(!text||!String(text).trim())return fail('中身が空です。');
+  let obj;
+  try{obj=JSON.parse(text);}
+  catch(e){return fail('JSONとして読み取れませんでした。ファイルが壊れているか、JSON以外のファイルの可能性があります。');}
+  if(!isPlainObj(obj))
+    return fail('このサイトのバックアップファイルではありません（対戦ログ単体のJSON等は読み込めません）。');
+  if(obj.app!==BACKUP_APP||obj.type!=='backup')
+    return fail('このサイトのバックアップファイルではありません。「全データを書き出す」で作ったファイルを選んでください。');
+  if(obj.version!==1)
+    return fail(`未対応のバックアップ形式です（version: ${obj.version}）。`);
+  const d=obj.data;
+  if(!isPlainObj(d))return fail('バックアップの中にデータ（data）がありません。');
+  if(!Array.isArray(d.decks))return fail('バックアップの中にデッキ一覧がありません。');
+  for(let i=0;i<d.decks.length;i++){
+    const dk=d.decks[i];
+    if(!isPlainObj(dk)||typeof dk.name!=='string'||!Array.isArray(dk.leaders)
+       ||!isPlainObj(dk.cards)||!Array.isArray(dk.tactics))
+      return fail(`${i+1}番目のデッキの形式が正しくありません。`);
+  }
+  if(d.records!==undefined&&!isPlainObj(d.records))
+    return fail('戦績データの形式が正しくありません。');
+  if(d.logs!==undefined&&!Array.isArray(d.logs))
+    return fail('対戦ログの形式が正しくありません。');
+  if(d.lastpair!==undefined&&d.lastpair!==null&&!isPlainObj(d.lastpair))
+    return fail('前回対戦ペアの形式が正しくありません。');
+  if(d.seeded!==undefined&&typeof d.seeded!=='boolean')
+    return fail('初期投入フラグの形式が正しくありません。');
+  const data={decks:clone(d.decks),seeded:d.seeded!==false,
+    records:clone(d.records||{}),logs:clone(d.logs||[]),
+    lastpair:clone(d.lastpair||null)};
+  const seen=new Set();
+  data.decks.forEach(dk=>{
+    if(!dk.id||seen.has(dk.id))dk.id=newDeckId();
+    seen.add(dk.id);
+    dk.variants=isPlainObj(dk.variants)?dk.variants:{};
+    dk.leaderVariants=isPlainObj(dk.leaderVariants)?dk.leaderVariants:{};
+  });
+  return {ok:true,backup:{exportedAt:obj.exportedAt||null,data}};
+}
+function applyBackupData(data){
+  /* 上書き前に現在のデータを自動退避（失敗時は退避から戻す） */
+  const prev={savedAt:new Date().toISOString(),data:currentData()};
+  try{
+    localStorage.setItem(LS.prevBackup,JSON.stringify(prev));
+    localStorage.setItem(LS.decks,JSON.stringify(data.decks));
+    /* 読み込みで消したプリセットが復活しないよう投入済みに固定する */
+    localStorage.setItem(LS.seeded,JSON.stringify(true));
+    localStorage.setItem(LS.records,JSON.stringify(data.records));
+    localStorage.setItem(LS.logs,JSON.stringify(data.logs));
+    if(data.lastpair)localStorage.setItem(LS.lastpair,JSON.stringify(data.lastpair));
+    else localStorage.removeItem(LS.lastpair);
+  }catch(e){
+    try{
+      localStorage.setItem(LS.decks,JSON.stringify(prev.data.decks));
+      localStorage.setItem(LS.records,JSON.stringify(prev.data.records));
+      localStorage.setItem(LS.logs,JSON.stringify(prev.data.logs));
+    }catch(e2){}
+    throw new Error('保存容量不足などで書き込めませんでした（'+e.message+'）。元のデータに戻しました');
+  }
+  decks=clone(data.decks);
+  decks.forEach(d=>{d.variants=d.variants||{};d.leaderVariants=d.leaderVariants||{};});
+  setupSel=data.lastpair&&isPlainObj(data.lastpair)
+    ?clone(data.lastpair):{p1:null,p2:null,first:'random'};
+}
+function backupPanelHTML(){
+  const prev=lsGet(LS.prevBackup,null);
+  const prevBtn=prev&&prev.data
+    ?`<div class="btnrow"><button class="btn sub" data-act="backup-restore-prev">読み込み前の退避に戻す（${esc(String(prev.savedAt||'').slice(0,16).replace('T',' '))}）</button></div>`:'';
+  return `<div class="panel"><b>データの書き出し／読み込み</b>
+    <div class="small">デッキ・戦績・対戦ログを1ファイルにまとめて書き出します。機種変更や、ホーム画面版⇔ブラウザ版の移行に使えます。現在の保存: ${countsText(backupCounts(currentData()))}。</div>
+    <div class="btnrow"><button class="btn" data-act="backup-export-menu">全データを書き出す</button>
+    <button class="btn sub" data-act="backup-import-file">ファイルから読み込む</button></div>
+    <div class="btnrow"><button class="btn sub" data-act="backup-import-paste">貼り付けて読み込む</button></div>
+    ${prevBtn}
+    <input type="file" id="backup-file" accept=".json,application/json" style="display:none">
+  </div>`;
+}
+function showBackupError(msg){
+  pendingBackup=null;
+  showSheet(`<div class="ttl">読み込めませんでした</div>
+    <div class="ng">${esc(msg)}</div>
+    <div class="small">現在のデータは変更されていません。</div>
+    <div class="btnrow"><button class="btn sub" data-act="close-sheet">閉じる</button></div>`);
+}
+function showBackupConfirm(backup){
+  pendingBackup=backup;
+  const cur=backupCounts(currentData()),next=backupCounts(backup.data);
+  const when=backup.exportedAt
+    ?String(backup.exportedAt).slice(0,16).replace('T',' '):'不明';
+  showSheet(`<div class="ttl">この内容で上書きしますか？</div>
+    <div class="small">書き出し日時: ${esc(when)}</div>
+    <table class="rec"><tr><th></th><th>現在</th><th>読み込み後</th></tr>
+    <tr><td>デッキ</td><td>${cur.decks}件</td><td>${next.decks}件</td></tr>
+    <tr><td>戦績</td><td>${cur.records}件（${cur.matches}試合分）</td><td>${next.records}件（${next.matches}試合分）</td></tr>
+    <tr><td>対戦ログ</td><td>${cur.logs}試合</td><td>${next.logs}試合</td></tr></table>
+    <div class="small">現在のデータは上書きされます。読み込み直前のデータは端末内に自動退避され、「読み込み前の退避に戻す」で戻せます。</div>
+    <div class="btnrow"><button class="btn danger" data-act="backup-import-apply">上書きして読み込む</button>
+    <button class="btn sub" data-act="close-sheet">やめる</button></div>`);
+}
+function handleBackupText(text){
+  const r=parseBackupText(text);
+  if(!r.ok){showBackupError(r.error);return;}
+  showBackupConfirm(r.backup);
+}
+
 /* ---------- 戦績・使い方 ---------- */
 function renderRecords(){
   const records=Object.values(lsGet(LS.records,{}));
@@ -3884,7 +4024,8 @@ function renderAbout(){
     ・PPチケットはタクティクスの1ターン1枚枠を消費しない前提です（公式未確認）。<br>
     ・デッキリフレッシュの代償はタクティクスデッキからランダム1枚を表向きトラッシュに置きます。<br>
     ・《運命のルーレット》公開カードはデッキに戻してから4枚引くsim前提です。<br>
-    ・データは端末内保存です。ホーム画面版とブラウザ版で保存は引き継がれません。</div>
+    ・データは端末内保存です。ホーム画面版とブラウザ版で保存は引き継がれません。下の「全データを書き出す／読み込む」で移せます。</div>
+    ${backupPanelHTML()}
     <div class="panel"><b>構築ルール</b><br>
     リーダー4体（重複なし）、デッキ50枚、同名4枚まで、ACE合計8枚まで、
     リーダーの色のカードのみ（無色可）、専用・ビルドルール充足、タクティクス5種重複なし。
@@ -3935,6 +4076,14 @@ document.addEventListener('click',e=>{
   if(Date.now()<lpSuppressClickUntil){lpSuppressClickUntil=0;e.stopPropagation();e.preventDefault();}
 },true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeFaceZoom();});
+/* 実機修正26: バックアップファイル選択 */
+document.addEventListener('change',async e=>{
+  if(!e.target||e.target.id!=='backup-file')return;
+  const f=e.target.files&&e.target.files[0];
+  if(!f)return;
+  try{handleBackupText(await f.text());}
+  catch(err){showBackupError('ファイルを読めませんでした（'+err.message+'）。');}
+});
 document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]');
   if(view==='battle'&&G&&detailState&&detailSource&&detailSource.type==='hand'&&!G.choice&&!G.busy
@@ -4264,6 +4413,74 @@ document.addEventListener('click',async e=>{
     case 'delete-logs':
       if(confirm('対戦ログをすべて削除しますか？')){lsSet(LS.logs,[]);renderRecords();}
       break;
+    /* 全データ書き出し／読み込み（実機修正26） */
+    case 'backup-export-menu':{
+      const c=backupCounts(currentData());
+      showSheet(`<div class="ttl">全データを書き出す</div>
+        <div class="small">${countsText(c)}を1ファイル（${backupFilename(new Date())}）にまとめます。公式カードのキャッシュと、保存していない編集中デッキは含みません。</div>
+        <div class="btnrow"><button class="btn" data-act="backup-export-share">共有</button>
+        <button class="btn sub" data-act="backup-export-download">ダウンロード</button></div>
+        <div class="btnrow"><button class="btn sub" data-act="backup-export-copy">コピー</button>
+        <button class="btn sub" data-act="close-sheet">閉じる</button></div>`);
+      break;}
+    case 'backup-export-download':
+      downloadJSON(backupFilename(new Date()),buildBackup());
+      toast('書き出しました');closeSheet();break;
+    case 'backup-export-share':{
+      const name=backupFilename(new Date());
+      const text=JSON.stringify(buildBackup(),null,2);
+      const file=typeof File==='function'
+        ?new File([text],name,{type:'application/json'}):null;
+      if(file&&navigator.canShare&&navigator.canShare({files:[file]})){
+        try{await navigator.share({files:[file],title:name});
+          toast('共有しました');closeSheet();}
+        catch(err){if(err&&err.name!=='AbortError')
+          toast('共有できませんでした。ダウンロードをお試しください');}
+      }else{
+        downloadJSON(name,JSON.parse(text));
+        toast('共有が使えないためダウンロードしました');closeSheet();
+      }
+      break;}
+    case 'backup-export-copy':{
+      const text=JSON.stringify(buildBackup(),null,2);
+      try{await navigator.clipboard.writeText(text);
+        toast('コピーしました');closeSheet();}
+      catch(err){
+        showSheet(`<div class="ttl">全データ（コピー用）</div>
+          <textarea rows="6" readonly onclick="this.select()">${esc(text)}</textarea>
+          <div class="small">長押しで全選択してコピーしてください。</div>
+          <div class="btnrow"><button class="btn sub" data-act="close-sheet">閉じる</button></div>`);
+      }
+      break;}
+    case 'backup-import-file':{
+      const inp=$('#backup-file');
+      if(inp){inp.value='';inp.click();}
+      else toast('ファイル選択を開けませんでした');
+      break;}
+    case 'backup-import-paste':
+      showSheet(`<div class="ttl">貼り付けて読み込む</div>
+        <label class="fl">書き出したJSONを貼り付けてください</label>
+        <textarea id="backup-paste" rows="6" placeholder="{&quot;app&quot;:&quot;xrosstars-manual-play&quot;,…}"></textarea>
+        <div class="btnrow"><button class="btn" data-act="backup-import-paste-do">読み込む</button>
+        <button class="btn sub" data-act="close-sheet">閉じる</button></div>`);
+      break;
+    case 'backup-import-paste-do':
+      handleBackupText($('#backup-paste').value);break;
+    case 'backup-import-apply':{
+      if(!pendingBackup){toast('読み込むデータがありません');break;}
+      const data=pendingBackup.data;pendingBackup=null;
+      applyBackupData(data);
+      closeSheet();view='home';renderHome();
+      toast(`読み込みました（${countsText(backupCounts(data))}）`);
+      break;}
+    case 'backup-restore-prev':{
+      const prev=lsGet(LS.prevBackup,null);
+      if(!prev||!prev.data){toast('退避データがありません');break;}
+      if(!confirm(`読み込み前の退避（${String(prev.savedAt||'').slice(0,16).replace('T',' ')}、${countsText(backupCounts(prev.data))}）に戻しますか？現在のデータも退避され、行き来できます。`))break;
+      applyBackupData(clone(prev.data));
+      closeSheet();view='home';renderHome();
+      toast('退避データに戻しました');
+      break;}
   }
   }catch(err){
     console.error(err);
@@ -4286,6 +4503,7 @@ window.__xst={get G(){return G;},get decks(){return decks;},get view(){return vi
   setListMode:(t,m)=>{if(t==='leader')leaderListMode=m;else poolListMode=m;},
   applyOfficialCards,loadOfficialCards,resolveEdition,editionImage,editionLabel,isPromoEdition,openTacticsPicker,openFaceZoom,closeFaceZoom,
   fetchOfficialDeck,convertOfficialDeck,importOfficialDeck,mergeOfficialEditions,thumbUrl,cardImg,imgFallback,
+  buildBackup,parseBackupText,applyBackupData,backupCounts,backupFilename,currentData,handleBackupText,backupPanelHTML,
   get officialState(){return officialState;}};
 </script>
 </body>
