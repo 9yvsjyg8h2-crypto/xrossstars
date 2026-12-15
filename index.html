@@ -593,6 +593,30 @@ img.deckimg{width:100%;border:2px solid #000;border-radius:9px;box-shadow:inset 
 .ldpanel .ldbtns{position:sticky;bottom:-8px;margin:8px -2px -2px;padding:6px 2px 2px;
   background:linear-gradient(180deg,rgba(10,16,24,0),#0a1018 34%)}
 .ldpanel .ldbtns .btn:disabled{opacity:.45}
+
+/* --- 実機修正13 (2026-12-15): リーダー詳細の版パターン比較 --- */
+.ldnmrow{display:flex;align-items:flex-start;gap:8px}
+.ldnmrow .ldnm{flex:1;min-width:0}
+.ldpatbtn{flex:none;padding:5px 10px;font-size:12px;white-space:nowrap}
+.ldline.ldstats{white-space:nowrap;font-size:clamp(11px,3.4vw,12.5px)}
+.ldpat-hint{color:var(--mut);margin:2px 0 4px}
+.ldpat{display:block;width:100%;text-align:left;margin-top:8px;padding:8px;
+  border:1.5px solid var(--line);border-radius:10px;background:rgba(16,24,36,.65);
+  color:inherit;font:inherit;cursor:pointer}
+button.ldpat:active{border-color:var(--cyan-dim)}
+.ldpat.sel{border-color:var(--fluor);box-shadow:0 0 0 1px var(--fluor),0 0 10px rgba(190,242,60,.22)}
+.ldpat-label{display:block;font-size:12.5px;font-weight:800;line-height:1.35;margin-bottom:6px}
+.ldpat-cur{display:inline-block;margin-left:8px;padding:0 7px;border-radius:999px;
+  background:var(--fluor);color:#10160a;font-size:11px;font-weight:800;vertical-align:1px}
+.ldpat-faces{display:flex;gap:8px}
+.ldpat-face{flex:1 1 0;min-width:0;margin:0}
+.ldpat-img{display:flex;align-items:center;justify-content:center;aspect-ratio:63/88;
+  border:2px solid #000;border-radius:8px;background:#0d131d;overflow:hidden;
+  box-shadow:inset 0 0 0 1px #2c3644}
+.ldpat-img img{width:100%;height:100%;object-fit:contain;display:block}
+.ldpat-noimg{color:var(--mut);font-size:11.5px;font-weight:700}
+.ldpat-face figcaption{text-align:center;font-size:11.5px;font-weight:700;
+  color:#c7d5e2;margin-top:4px}
 </style>
 </head>
 <body>
@@ -1551,6 +1575,34 @@ function leaderPickTileHTML(l,i,edition){
 /* 実機修正12: リーダー詳細（画像左上＋HP/ATK/覚醒時テキスト、
    その下に専用カードをメモリア→アタック順、その下に追加/閉じる）。
    詳細表示中も一覧が見え、別リーダーのタップで詳細が切り替わる。 */
+/* 実機修正13: 版パターン比較。表面（覚醒前）と裏面（覚醒後）を
+   大きめに並べ、イラストで見比べて選べる。タップでその版を選択。 */
+function leaderPatternsHTML(l,sel){
+  const editions=[...normalEditions(l),...parallelEditions(l)];
+  const face=(url,label,name)=>{
+    const inner=url?`<img src="${esc(url)}" alt="${esc(name)} ${label}" loading="lazy" onerror="this.remove()">`
+      :'<span class="ldpat-noimg">画像なし</span>';
+    return `<figure class="ldpat-face"><span class="ldpat-img">${inner}</span>
+      <figcaption>${label}</figcaption></figure>`;
+  };
+  if(!editions.length){
+    const front=editionImage(l,sel.variant,false);
+    const back=editionImage(l,sel.variant,true);
+    return `<div class="dlabel">版パターン（表面／裏面）</div>
+      <div class="ldpat sel"><div class="ldpat-label">現在の表示</div>
+      <div class="ldpat-faces">${face(front,'表面',l.name)}${face(back,'裏面（覚醒後）',l.name)}</div></div>
+      <div class="small">公式カード情報を取得できていないため、他の版は表示できません。</div>`;
+  }
+  const selKey=(resolveEdition(l,sel.variant)||{}).key;
+  return `<div class="dlabel">版パターン（表面／裏面）</div>
+    <div class="small ldpat-hint">タップでその版を選択します。</div>
+    ${editions.map(e=>`<button class="ldpat ${e.key===selKey?'sel':''}"
+      data-act="leader-pattern-pick" data-variant="${esc(e.key)}"
+      aria-pressed="${e.key===selKey?'true':'false'}">
+      <span class="ldpat-label">${esc(editionLabel(e))}${e.productName?'（'+esc(e.productName)+'）':''}${e.key===selKey?'<span class="ldpat-cur">選択中</span>':''}</span>
+      <span class="ldpat-faces">${face(e.imageUrl,'表面',l.name)}${face(e.awakenImageUrl,'裏面（覚醒後）',l.name)}</span>
+    </button>`).join('')}`;
+}
 function leaderDetailPanelHTML(i){
   const sel=leaderDetailSel;
   if(!sel||sel.i!==i)
@@ -1561,8 +1613,12 @@ function leaderDetailPanelHTML(i){
   const img=editionImage(l,sel.variant,false);
   const inSlot=draft.leaders[i]===sel.name;
   const dupOther=draft.leaders.includes(sel.name)&&!inSlot;
-  const sameVariant=inSlot&&((sel.variant&&draft.leaderVariants[sel.name]===sel.variant)
-    ||(!sel.variant&&!isParallelVariant(l,draft.leaderVariants[sel.name])));
+  const selEdition=resolveEdition(l,sel.variant);
+  const curEdition=inSlot?resolveEdition(l,draft.leaderVariants[sel.name]):null;
+  const sameVariant=inSlot&&((selEdition&&curEdition&&selEdition.key===curEdition.key)
+    ||(!selEdition&&!curEdition
+       &&((sel.variant||null)===(draft.leaderVariants[sel.name]||null)
+          ||(!sel.variant&&!isParallelVariant(l,draft.leaderVariants[sel.name])))));
   const awkText=(edition&&edition.effect)||l.awkText;
   const kindOrder={M:0,A:1,T:2};
   const dedicated=[...l.dedicated].sort((a,b)=>{
@@ -1591,15 +1647,17 @@ function leaderDetailPanelHTML(i){
       ${img?`<img class="ldimg" src="${esc(img)}" alt="${esc(l.name)}" onerror="this.remove()">`
         :'<div class="ldimg ldnoimg">画像なし</div>'}
       <div class="ldmeta">
-        <div class="ldnm">${esc(l.name)}${edition&&edition.isParallel?'（パラレル）':''}</div>
+        <div class="ldnmrow"><div class="ldnm">${esc(l.name)}${edition&&edition.isParallel?'（パラレル）':''}</div>
+        <button class="btn sub ldpatbtn" data-act="leader-patterns-toggle">${sel.showPatterns?'詳細に戻る':'パラレルを表示'}</button></div>
         <div class="ldline">${COLOR_JA[l.color]}リーダー${edition?' '+esc(editionLabel(edition))+(edition.productName?'（'+esc(edition.productName)+'）':''):''}</div>
-        <div class="ldline">HP ${l.hpPre}（覚醒後 ${l.hpPost}）／ ATK ${l.atkPre}（覚醒後 ${l.atkPost}）</div>
+        <div class="ldline ldstats">HP ${l.hpPre}→${l.hpPost}／ATK ${l.atkPre}→${l.atkPost}（覚醒後）</div>
         <div class="dlabel">覚醒時効果</div>
         <div class="ldtxt">${esc(awkText)}</div>
       </div>
     </div>
-    <div class="dlabel">専用カード（追加時に各4枚自動追加）</div>
-    ${dedicatedHTML||'<div class="small">専用カードはありません。</div>'}
+    ${sel.showPatterns?leaderPatternsHTML(l,sel)
+      :`<div class="dlabel">専用カード（追加時に各4枚自動追加）</div>
+    ${dedicatedHTML||'<div class="small">専用カードはありません。</div>'}`}
     ${status}
     <div class="btnrow ldbtns">
       <button class="btn" data-act="set-leader" data-name="${esc(sel.name)}" data-i="${i}"
@@ -1630,8 +1688,7 @@ function openLeaderPicker(i){
     return body
       +(draft.leaders[i]?`<div class="btnrow"><button class="btn sub" data-act="leader-detail" data-name="${esc(draft.leaders[i])}">現在のリーダーの詳細・版選択</button>
       <button class="btn danger" data-act="clear-leader" data-i="${i}">外す</button></div>`:'');
-  },()=>`<div class="poolbar-row">${listModeToggleHTML('leader',leaderListMode)}
-    <span class="small">発売弾順・横6枚。タップで詳細、「デッキに追加」で専用カード各4枚を自動追加</span></div>
+  },()=>`<div class="poolbar-row">${listModeToggleHTML('leader',leaderListMode)}</div>
     ${pickerNote?`<div class="small picknote">${esc(pickerNote)}</div>`:''}
     ${leaderDetailPanelHTML(i)}`);
 }
@@ -3272,6 +3329,12 @@ document.addEventListener('click',async e=>{
       leaderDetailSel={i:+el.dataset.i,name,variant:el.dataset.variant||null};
       renderPickerSheet();break;
     case 'leader-detail-close': leaderDetailSel=null;renderPickerSheet();break;
+    case 'leader-patterns-toggle':
+      if(leaderDetailSel){leaderDetailSel.showPatterns=!leaderDetailSel.showPatterns;renderPickerSheet();}
+      break;
+    case 'leader-pattern-pick':
+      if(leaderDetailSel){leaderDetailSel.variant=el.dataset.variant||null;renderPickerSheet();}
+      break;
     case 'list-mode':{
       if(el.dataset.target==='leader'){leaderListMode=el.dataset.mode;renderPickerSheet();}
       else{poolListMode=el.dataset.mode;refreshEditKeepScroll();}
@@ -3519,7 +3582,7 @@ window.__xst={get G(){return G;},get decks(){return decks;},get view(){return vi
   chooseCardsSheet,chooseHand,fitStyle,emWidth,
   setDraft:d=>{draft=d;},get draft(){return draft;},
   setPoolFilter:f=>{poolFilter=f;},poolListHTML,cardLegalReason,cardHardBlockReason,
-  sortedNormalLeaders,parallelLeaderTiles,applyLeaderChange,openLeaderPicker,leaderDetailPanelHTML,
+  sortedNormalLeaders,parallelLeaderTiles,applyLeaderChange,openLeaderPicker,leaderDetailPanelHTML,leaderPatternsHTML,
   get leaderDetailSel(){return leaderDetailSel;},
   setListMode:(t,m)=>{if(t==='leader')leaderListMode=m;else poolListMode=m;},
   applyOfficialCards,loadOfficialCards,resolveEdition,editionImage,editionLabel,
