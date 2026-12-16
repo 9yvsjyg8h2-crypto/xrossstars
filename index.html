@@ -2249,11 +2249,13 @@ function tacticsCost(pIdx,name){
    1回目タップで選択＋詳細表示（強く光る）、同じリーダーの2回目タップで確定。
    アタック先選択中の自リーダータップ（アタッカー選び直し、実機修正6）は
    対象確定ではなく切替操作のため従来通り即時切替とし、詳細も開かない。
-   装備タクティクス（実機修正10の即装備）もこの2タップ確定に合わせる。 */
+   装備タクティクス（実機修正10の即装備）もこの2タップ確定に合わせる。
+   実機修正27: アタッカー選択とアタック先選択だけはワンタップで即確定
+   （opts.instant）。効果対象・装備先等の2タップ確定は維持する。 */
 function makeLeaderPick(finish,opts={}){
   let sel=null;
   return c=>{
-    if(c.reselect){finish(c);return;}
+    if(c.reselect||opts.instant){finish(c);return;}
     if(sel&&sel.p===c.p&&sel.idx===c.idx){finish(c);return;}
     sel=c;if(G.choice)G.choice.sel=c;
     const l=G.players[c.p].leaders[c.idx];
@@ -2286,8 +2288,9 @@ function chooseLeader(title,cands,opts={}){
       if(detailSource&&detailSource.type==='leaderchoice')closeDetail();
       renderBattle();res(v);}
     G.choice={type:'leader',cands,altCands:opts.altCands||[],buttons,sel:null,
-      highlight:opts.highlight||[],pick:makeLeaderPick(finish)};
-    setMsg(title,opts.sub||'タップで選択、同じリーダーをもう一度タップで決定');
+      highlight:opts.highlight||[],pick:makeLeaderPick(finish,{instant:!!opts.instant})};
+    setMsg(title,opts.sub||(opts.instant?'タップで決定'
+      :'タップで選択、同じリーダーをもう一度タップで決定'));
   });
 }
 function chooseOption(title,options,sub,headerHTML){
@@ -2604,7 +2607,8 @@ async function chooseAttackerTarget(pIdx,cardName,label){
   const disp=label||cardName;
   const p=G.players[pIdx],opp=G.players[1-pIdx];
   const atkCands=aliveIdx(p).map(idx=>({p:pIdx,idx}));
-  const attacker=await chooseLeader(`《${disp}》: アタッカーを選択`,atkCands,{cancel:true,force:atkCands.length>1});
+  const attacker=await chooseLeader(`《${disp}》: アタッカーを選択`,atkCands,
+    {cancel:true,force:atkCands.length>1,instant:true,sub:'アタッカーをタップで決定'});
   if(!attacker) return null;
   let attackerIdx=attacker.idx;
   let tgtIdx=aliveIdx(opp);
@@ -2619,10 +2623,10 @@ async function chooseAttackerTarget(pIdx,cardName,label){
     const target=await chooseLeader(
       `《${disp}》:(${atkName}${dmg}DMG アタック先を選択)`,
       tgtIdx.map(idx=>({p:1-pIdx,idx})),
-      {cancel:true,force:tgtIdx.length>1,highlight:[{p:pIdx,idx:attackerIdx}],
+      {cancel:true,force:tgtIdx.length>1,instant:true,highlight:[{p:pIdx,idx:attackerIdx}],
        altCands:aliveIdx(p).map(idx=>({p:pIdx,idx,reselect:true})),
        sub:flagIdx>=0?'ターゲットフラッグのため対象が固定されています'
-         :'相手リーダーをタップで選択、もう一度タップでアタック（自リーダータップでアタッカー変更）'});
+         :'相手リーダーをタップでアタック（自リーダータップでアタッカー変更）'});
     if(!target) return null;
     if(target.reselect){attackerIdx=target.idx;continue;}
     return {attackerIdx,targetIdx:target.idx};
