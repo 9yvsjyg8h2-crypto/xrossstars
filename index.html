@@ -718,6 +718,11 @@ button{touch-action:manipulation}
   .playarea .mini img,#battle.compact .playarea .mini img{height:26px}
   .playpanel .ph{flex-basis:76px}
 }
+/* 実機修正28: 買い物リスト対象デッキ選択 */
+.wants-list{max-height:38dvh;overflow-y:auto;margin:6px 0;border:1px solid var(--line);border-radius:9px;padding:4px 8px}
+.wants-row{display:flex;align-items:center;gap:8px;padding:7px 2px;border-bottom:1px solid var(--line);font-size:14px}
+.wants-row:last-child{border-bottom:none}
+.wants-row input{width:20px;height:20px;flex:none}
 </style>
 </head>
 <body>
@@ -1536,7 +1541,8 @@ function renderHome(){
       <div class="small">選択の余地がある所だけ手動で、対象が一意な処理・計算・ダウン/覚醒は自動です。</div>
     </div>
     <h2>マイデッキ（${decks.length}）</h2>
-    <div class="btnrow"><button class="btn" data-act="new-deck">新規デッキ作成</button></div>
+    <div class="btnrow"><button class="btn" data-act="new-deck">新規デッキ作成</button>
+    <button class="btn sub" data-act="wants-export-menu" ${decks.length?'':'disabled'}>買い物リスト用に書き出す</button></div>
     ${decks.map(d=>{const v=validateDeck(d);return `<div class="panel deckrow">
       <div class="deckrow-head"><div class="grow deckrow-title"><span class="deckname">${esc(d.name)}</span>
       <span class="small">${v.total}/50枚
@@ -3945,6 +3951,133 @@ function applyBackupData(data){
   setupSel=data.lastpair&&isPlainObj(data.lastpair)
     ?clone(data.lastpair):{p1:null,p2:null,first:'random'};
 }
+
+/* ---------- 買い物リスト用書き出し（実機修正28） ----------
+   選択デッキ群（初期値: 保存済みデッキ全て）で必要なカードを集計し、
+   muse-shopping-wants v1 JSONを共有／ダウンロード／コピーで書き出す。
+   neededは使い回し前提で各デッキ必要枚数の最大値。リーダー（1枚）と
+   タクティクス（各1枚）もデッキ構成要素として含める。
+   idは選択版→既定版の公式表示番号、無ければ埋め込み型番、最後は名前。 */
+let wantsSel=null; // Set<deckId>
+function wantsFilename(d){
+  const p=n=>String(n).padStart(2,'0');
+  return `xrosstars-wants-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}.json`;
+}
+function isoLocal(d){
+  const p=n=>String(n).padStart(2,'0');
+  const off=-d.getTimezoneOffset(),sg=off>=0?'+':'-',ao=Math.abs(off);
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`
+    +`T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+    +`${sg}${p(Math.floor(ao/60))}:${p(ao%60)}`;
+}
+function wantsCardId(obj,variant,name){
+  const e=obj?resolveEdition(obj,variant):null;
+  if(e){
+    const num=e.displayNumber||e.cardNumber;
+    if(num)return (e.productCode&&!String(num).startsWith(e.productCode))
+      ?`${e.productCode}-${num}`:String(num);
+    if(e.id!==null&&e.id!==undefined&&e.id!=='')return String(e.id);
+  }
+  if(obj&&obj.cardNo)return String(obj.cardNo).split(' ')[0];
+  return name;
+}
+function buildShoppingWants(selDecks,now){
+  const agg=new Map(); // key -> {id,name,needed,decks:[],order}
+  let order=0;
+  const add=(key,obj,variant,name,count,deckName)=>{
+    if(!name||!(count>0))return;
+    let it=agg.get(key);
+    if(!it){
+      it={id:wantsCardId(obj,variant,name),name,needed:0,decks:[],order:order++,leader:key.startsWith('L:')};
+      agg.set(key,it);
+    }
+    it.needed=Math.max(it.needed,count);
+    if(!it.decks.includes(deckName))it.decks.push(deckName);
+  };
+  for(const d of selDecks){
+    const leaderCount={};
+    for(const n of (d.leaders||[]))if(n)leaderCount[n]=(leaderCount[n]||0)+1;
+    for(const [n,c] of Object.entries(leaderCount))
+      add('L:'+n,LEADER_BY_NAME[n],(d.leaderVariants||{})[n],n,c,d.name);
+    for(const [n,c] of Object.entries(d.cards||{}))
+      add('C:'+n,CARD_BY_NAME[n],(d.variants||{})[n],n,+c||0,d.name);
+    const tacCount={};
+    for(const n of (d.tactics||[]))if(n)tacCount[n]=(tacCount[n]||0)+1;
+    for(const [n,c] of Object.entries(tacCount))
+      add('C:'+n,CARD_BY_NAME[n],(d.variants||{})[n],n,c,d.name);
+  }
+  const items=[...agg.values()];
+  const leaders=items.filter(it=>it.leader);
+  const rest=items.filter(it=>!leaders.includes(it));
+  const restNames=sortedCards(rest.map(it=>it.name));
+  rest.sort((a,b)=>restNames.indexOf(a.name)-restNames.indexOf(b.name)||a.order-b.order);
+  leaders.sort((a,b)=>a.order-b.order);
+  return {type:'muse-shopping-wants',version:1,game:'xrosstars',
+    exported_at:isoLocal(now||new Date()),
+    cards:[...leaders,...rest].map(({id,name,needed,decks:ds})=>({id,name,needed,decks:ds}))};
+}
+function wantsSelectedDecks(){
+  return decks.filter(d=>wantsSel&&wantsSel.has(d.id));
+}
+function showWantsMenu(){
+  if(!wantsSel)wantsSel=new Set(decks.map(d=>d.id));
+  // 削除済みデッキの選択を掃除する
+  wantsSel=new Set([...wantsSel].filter(id=>deckById(id)));
+  const sel=wantsSelectedDecks();
+  const wants=buildShoppingWants(sel);
+  const total=wants.cards.reduce((a,c)=>a+c.needed,0);
+  showSheet(`<div class="ttl">買い物リスト用に書き出す</div>
+    <div class="small">対象デッキを選んでください（初期値は保存済みデッキ全て）。必要枚数は、同じカードを使い回す前提で各デッキの最大枚数です。リーダーとタクティクスも含みます。</div>
+    <div class="btnrow"><button class="btn sub" data-act="wants-all">全て選択</button>
+    <button class="btn sub" data-act="wants-none">全て解除</button></div>
+    <div class="wants-list">${decks.map(d=>`<label class="wants-row">
+      <input type="checkbox" data-wants-id="${esc(d.id)}" ${wantsSel.has(d.id)?'checked':''}>
+      <span>${esc(d.name)}</span></label>`).join('')||'<div class="small">デッキがありません。</div>'}</div>
+    <div class="small">選択中 ${sel.length}デッキ／${wants.cards.length}種・合計${total}枚（${wantsFilename(new Date())}）</div>
+    <div class="btnrow"><button class="btn" data-act="wants-export-share" ${sel.length?'':'disabled'}>共有</button>
+    <button class="btn sub" data-act="wants-export-download" ${sel.length?'':'disabled'}>ダウンロード</button></div>
+    <div class="btnrow"><button class="btn sub" data-act="wants-export-copy" ${sel.length?'':'disabled'}>コピー</button>
+    <button class="btn sub" data-act="close-sheet">閉じる</button></div>`);
+  document.querySelectorAll('[data-wants-id]').forEach(cb=>{
+    cb.addEventListener('change',()=>{
+      if(cb.checked)wantsSel.add(cb.dataset.wantsId);
+      else wantsSel.delete(cb.dataset.wantsId);
+      showWantsMenu();
+    });
+  });
+}
+async function exportWants(mode){
+  const sel=wantsSelectedDecks();
+  if(!sel.length){toast('対象デッキを選んでください');return;}
+  const name=wantsFilename(new Date());
+  const obj=buildShoppingWants(sel);
+  const text=JSON.stringify(obj,null,2);
+  if(mode==='download'){
+    downloadJSON(name,obj);toast('書き出しました');closeSheet();return;
+  }
+  if(mode==='share'){
+    const file=typeof File==='function'
+      ?new File([text],name,{type:'application/json'}):null;
+    if(file&&navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],title:name});
+        toast('共有しました');closeSheet();}
+      catch(err){if(err&&err.name!=='AbortError')
+        toast('共有できませんでした。ダウンロードをお試しください');}
+    }else{
+      downloadJSON(name,obj);
+      toast('共有が使えないためダウンロードしました');closeSheet();
+    }
+    return;
+  }
+  try{await navigator.clipboard.writeText(text);
+    toast('コピーしました');closeSheet();}
+  catch(err){
+    showSheet(`<div class="ttl">買い物リスト（コピー用）</div>
+      <textarea rows="6" readonly onclick="this.select()">${esc(text)}</textarea>
+      <div class="small">長押しで全選択してコピーしてください。</div>
+      <div class="btnrow"><button class="btn sub" data-act="close-sheet">閉じる</button></div>`);
+  }
+}
 function backupPanelHTML(){
   const prev=lsGet(LS.prevBackup,null);
   const prevBtn=prev&&prev.data
@@ -4417,6 +4550,13 @@ document.addEventListener('click',async e=>{
     case 'delete-logs':
       if(confirm('対戦ログをすべて削除しますか？')){lsSet(LS.logs,[]);renderRecords();}
       break;
+    /* 買い物リスト用書き出し（実機修正28） */
+    case 'wants-export-menu': showWantsMenu();break;
+    case 'wants-all': wantsSel=new Set(decks.map(d=>d.id));showWantsMenu();break;
+    case 'wants-none': wantsSel=new Set();showWantsMenu();break;
+    case 'wants-export-share': await exportWants('share');break;
+    case 'wants-export-download': await exportWants('download');break;
+    case 'wants-export-copy': await exportWants('copy');break;
     /* 全データ書き出し／読み込み（実機修正26） */
     case 'backup-export-menu':{
       const c=backupCounts(currentData());
@@ -4507,6 +4647,8 @@ window.__xst={get G(){return G;},get decks(){return decks;},get view(){return vi
   setListMode:(t,m)=>{if(t==='leader')leaderListMode=m;else poolListMode=m;},
   applyOfficialCards,loadOfficialCards,resolveEdition,editionImage,editionLabel,isPromoEdition,openTacticsPicker,openFaceZoom,closeFaceZoom,
   fetchOfficialDeck,convertOfficialDeck,importOfficialDeck,mergeOfficialEditions,thumbUrl,cardImg,imgFallback,
+  buildShoppingWants,wantsFilename,showWantsMenu,exportWants,
+  get wantsSel(){return wantsSel;},setWantsSel:v=>{wantsSel=v;},
   buildBackup,parseBackupText,applyBackupData,backupCounts,backupFilename,currentData,handleBackupText,backupPanelHTML,
   get officialState(){return officialState;}};
 </script>
